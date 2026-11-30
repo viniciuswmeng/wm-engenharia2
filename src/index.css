@@ -164,6 +164,9 @@ input:focus, select:focus, textarea:focus {
 @media (max-width: 640px) {
   .wm-esconde-celular { display: none !important; }
   .wm-busca input { height: 38px; }
+  /* sino: no celular o painel ocupa a largura da tela, preso abaixo do topo, sem cortar nas laterais */
+  .wm-sino-painel { position: fixed !important; left: 8px !important; right: 8px !important; top: 64px !important; width: auto !important; max-width: none !important; max-height: calc(100dvh - 76px); display: flex; flex-direction: column; }
+  .wm-sino-lista { max-height: none !important; flex: 1 1 auto; min-height: 0; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .wm-conteudo.wm-conteudo-cheio { padding: 0; max-width: none; }

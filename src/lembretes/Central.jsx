@@ -121,12 +121,12 @@ export function SinoNotificacoes({ central, push, user, usuarios, projetos, onAb
         {total > 0 && <span style={{ position: "absolute", top: 3, right: 3, minWidth: 18, height: 18, padding: "0 4px", borderRadius: 9, background: urg ? "#ef4444" : C.amarelo, color: "#fff", fontSize: 10.5, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 0 2px #fff" }}>{total > 99 ? "99+" : total}</span>}
       </button>
       {aberto && (
-        <div style={{ position: "absolute", right: 0, top: 44, width: 400, maxWidth: "calc(100vw - 24px)", background: "#fff", borderRadius: 14, boxShadow: "0 18px 50px rgba(13,30,53,0.3)", zIndex: 500, overflow: "hidden", fontFamily: "inherit", color: C.azulEscuro }}>
+        <div className="wm-sino-painel" style={{ position: "absolute", right: 0, top: 44, width: 400, maxWidth: "calc(100vw - 24px)", background: "#fff", borderRadius: 14, boxShadow: "0 18px 50px rgba(13,30,53,0.3)", zIndex: 500, overflow: "hidden", fontFamily: "inherit", color: C.azulEscuro }}>
           <div style={{ display: "flex", borderBottom: `1px solid ${C.cinzaCard}` }}>
             {[["lembretes", `Lembretes (${total})`], ["tarefas", `Minhas tarefas (${minhas.length})`]].map(([k, r]) => (
               <button key={k} onClick={() => setAba(k)} style={{ flex: 1, background: "none", border: "none", borderBottom: `2px solid ${aba === k ? C.azulMedio : "transparent"}`, padding: "12px 8px", fontFamily: "inherit", fontWeight: aba === k ? 800 : 600, fontSize: 13, color: aba === k ? C.azulMedio : C.cinzaClaro, cursor: "pointer" }}>{r}</button>))}
           </div>
-          <div style={{ maxHeight: 420, overflowY: "auto" }}>
+          <div className="wm-sino-lista" style={{ maxHeight: 420, overflowY: "auto" }}>
             {aba === "lembretes" ? (
               total === 0 ? <div style={{ padding: 28, textAlign: "center", color: C.cinzaClaro, fontSize: 13 }}>Nada pendente por aqui.</div>
                 : central.meus.map(l => <LinhaLembrete key={l.chave} l={l} onAbrir={lk => { setAberto(false); onAbrir(lk); }} onOcultar={central.ocultar} />)
