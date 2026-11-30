@@ -1,6 +1,7 @@
 // src/lembretes/Central.jsx
 // Central de notificações e tarefas: sino no topo, página "Tarefas", modal de
 // tarefa e ativação das notificações do computador (Web Push).
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import Icone from "../ui/Icone.jsx";
 import { CabecalhoModal } from "../ui/ds.jsx";
@@ -97,13 +98,27 @@ export function SinoNotificacoes({ central, push, user, usuarios, projetos, onAb
   const [aberto, setAberto] = useState(false);
   const [aba, setAba] = useState("lembretes");
   const [novo, setNovo] = useState("");
-  const ref = useRef(null);
+  const ref = useRef(null), painelRef = useRef(null);
   useEffect(() => {
     if (!aberto) return;
-    const fora = e => { if (ref.current && !ref.current.contains(e.target)) setAberto(false); };
+    const fora = e => { if (ref.current && !ref.current.contains(e.target) && !painelRef.current?.contains(e.target)) setAberto(false); };
     const esc = e => { if (e.key === "Escape") setAberto(false); };
     document.addEventListener("mousedown", fora); document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", fora); document.removeEventListener("keydown", esc); };
+  }, [aberto]);
+  // posição do painel calculada pela tela: nunca sai pelas laterais (celular, tablet ou janela estreita)
+  const [pos, setPos] = useState(null);
+  useEffect(() => {
+    if (!aberto) return undefined;
+    const calc = () => {
+      const r = ref.current?.getBoundingClientRect(); if (!r) return;
+      const vw = window.innerWidth, vh = window.innerHeight, w = Math.min(400, vw - 16);
+      const left = Math.max(8, Math.min(r.right - w, vw - w - 8)), top = r.bottom + 8;
+      setPos({ left, top, width: w, maxHeight: Math.max(240, vh - top - 12) });
+    };
+    calc();
+    window.addEventListener("resize", calc); window.addEventListener("scroll", calc, true);
+    return () => { window.removeEventListener("resize", calc); window.removeEventListener("scroll", calc, true); };
   }, [aberto]);
   const minhas = central.tarefas.filter(t => ehDaPessoa(t, user.id) && t.status !== "feita");
   const urg = central.meus.filter(l => l.nivel === "urgente").length;
@@ -120,13 +135,13 @@ export function SinoNotificacoes({ central, push, user, usuarios, projetos, onAb
         <Icone nome="sino" tam={21} />
         {total > 0 && <span style={{ position: "absolute", top: 3, right: 3, minWidth: 18, height: 18, padding: "0 4px", borderRadius: 9, background: urg ? "#ef4444" : C.amarelo, color: "#fff", fontSize: 10.5, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 0 2px #fff" }}>{total > 99 ? "99+" : total}</span>}
       </button>
-      {aberto && (
-        <div className="wm-sino-painel" style={{ position: "absolute", right: 0, top: 44, width: 400, maxWidth: "calc(100vw - 24px)", background: "#fff", borderRadius: 14, boxShadow: "0 18px 50px rgba(13,30,53,0.3)", zIndex: 500, overflow: "hidden", fontFamily: "inherit", color: C.azulEscuro }}>
+      {aberto && createPortal(
+        <div ref={painelRef} className="wm-sino-painel" style={{ position: "fixed", left: pos?.left ?? 8, top: pos?.top ?? 64, width: pos?.width ?? "calc(100vw - 16px)", maxHeight: pos?.maxHeight ?? "calc(100dvh - 76px)", display: "flex", flexDirection: "column", background: "#fff", borderRadius: 14, boxShadow: "0 18px 50px rgba(13,30,53,0.3)", zIndex: 500, overflow: "hidden", fontFamily: "inherit", color: C.azulEscuro }}>
           <div style={{ display: "flex", borderBottom: `1px solid ${C.cinzaCard}` }}>
             {[["lembretes", `Lembretes (${total})`], ["tarefas", `Minhas tarefas (${minhas.length})`]].map(([k, r]) => (
               <button key={k} onClick={() => setAba(k)} style={{ flex: 1, background: "none", border: "none", borderBottom: `2px solid ${aba === k ? C.azulMedio : "transparent"}`, padding: "12px 8px", fontFamily: "inherit", fontWeight: aba === k ? 800 : 600, fontSize: 13, color: aba === k ? C.azulMedio : C.cinzaClaro, cursor: "pointer" }}>{r}</button>))}
           </div>
-          <div className="wm-sino-lista" style={{ maxHeight: 420, overflowY: "auto" }}>
+          <div className="wm-sino-lista" style={{ flex: "1 1 auto", minHeight: 0, maxHeight: 420, overflowY: "auto", overscrollBehavior: "contain" }}>
             {aba === "lembretes" ? (
               total === 0 ? <div style={{ padding: 28, textAlign: "center", color: C.cinzaClaro, fontSize: 13 }}>Nada pendente por aqui.</div>
                 : central.meus.map(l => <LinhaLembrete key={l.chave} l={l} onAbrir={lk => { setAberto(false); onAbrir(lk); }} onOcultar={central.ocultar} />)
@@ -145,7 +160,7 @@ export function SinoNotificacoes({ central, push, user, usuarios, projetos, onAb
             <button style={btn("link", { alignSelf: "flex-start" })} onClick={() => { setAberto(false); onVerTarefas(); }}>Ver todas as tarefas →</button>
           </div>
         </div>
-      )}
+      , document.body)}
     </div>);
 }
 
