@@ -330,6 +330,20 @@ function render(d){
     secoes.push(["documentos","Assinaturas"]);
   }
 
+  // ── ARTs (Anotação de Responsabilidade Técnica) emitidas
+  var arts=d.arts||[];
+  if(arts.length){
+    var cart='<p class="sub" style="margin:-6px 0 12px">A ART registra no CREA o responsável técnico por cada projeto. Guarde uma cópia: ela é pedida na prefeitura, no banco e na obra.</p><div class="lista">';
+    arts.forEach(function(a){
+      var ok=/^https:\/\//.test(a.link||"");
+      cart+='<div class="form"><div class="t"><b>ART nº '+esc(a.numero)+' · '+esc(a.disciplina)+'</b><span class="sub">'+(a.responsavel?'Responsável técnico: '+esc(a.responsavel):'')+(a.data?(a.responsavel?' · ':'')+'emitida em '+data(a.data):'')+'</span></div>'+
+        '<span class="tag t-ok">✓ Emitida</span>'+(ok?'<a class="btn pri" href="'+esc(a.link)+'" target="_blank" rel="noopener">⬇ Baixar ART</a>':'')+'</div>';
+    });
+    cart+='</div>';
+    h+=sec("arts","🧾","ARTs do projeto",cart);
+    secoes.push(["arts","ARTs"]);
+  }
+
   // ── Atas de reunião (assinadas para baixar; as demais aguardando assinatura)
   var atas=d.atas||[];
   if(atas.length){

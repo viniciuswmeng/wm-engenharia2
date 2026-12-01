@@ -24,11 +24,11 @@ async function supabaseGet(tabela, filtros = '') {
 const faseDe = m => (m.fase === 'final' || m.fase === 'preliminar') ? m.fase : (/final/i.test(`${m.nome || ''} ${m.arquivo || ''}`) ? 'final' : 'preliminar');
 
 // Link temporário (7 dias) para um arquivo do bucket privado das obras
-async function linkAssinado(caminho) {
+async function linkAssinado(caminho, segundos = 7 * 86400) {
   try {
     const r = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/obras-arquivos/${caminho.split('/').map(encodeURIComponent).join('/')}`, {
       method: 'POST', headers: { apikey: SUPABASE_KEY, ...authSb(SUPABASE_KEY), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ expiresIn: 7 * 86400 }),
+      body: JSON.stringify({ expiresIn: segundos }),
     });
     if (!r.ok) return '';
     const j = await r.json();
@@ -147,6 +147,17 @@ export default async function handler(req) {
       signatarios: (Array.isArray(d.signatarios) ? d.signatarios : []).length, link: `/assinar/${d.token}`,
     }));
 
+    // ARTs emitidas (controle de ARTs) — só as marcadas para o portal; PDF por link temporário (1 dia)
+    const NOMES_ART = { PE:'Projeto Estrutural', PR:'Projeto de Reforço', LT:'Laudo Técnico', EL:'Projeto Elétrico', PH:'Projeto Hidrossanitário',
+      PA:'Projeto Arquitetônico', PF:'Projeto de Fundação', CT:'Consultoria', CB:'Compatibilização', PI:'Projeto de Interiores', GERAL:'Projeto' };
+    const artsRaw = await supabaseGet('projeto_arts',
+      `projeto_id=eq.${encodeURIComponent(projeto.id)}&situacao=eq.emitida&visivel_cliente=eq.true&arquivo_caminho=not.is.null&order=data_emissao.desc.nullslast&select=disciplina,numero,responsavel,data_emissao,arquivo_caminho`
+    ).catch(() => []);
+    const arts = (await Promise.all((artsRaw || []).filter(a => /^arts\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.pdf$/.test(a.arquivo_caminho || '')).slice(0, 30).map(async a => ({
+      disciplina: NOMES_ART[a.disciplina] || a.disciplina, numero: String(a.numero || '').slice(0, 40), responsavel: String(a.responsavel || '').slice(0, 120),
+      data: a.data_emissao || null, link: await linkAssinado(a.arquivo_caminho, 86400),
+    })))).filter(a => a.link);
+
     // Entregas publicadas (pastas do Drive) — coluna opcional
     const entregas = (Array.isArray(projeto.entregas_portal) ? projeto.entregas_portal : []).map(p => ({
       id: p.id, tipo: p.tipo === 'final' ? 'final' : 'parcial', titulo: p.titulo || '', nota: p.nota || '', data: p.data || null,
@@ -201,6 +212,7 @@ export default async function handler(req) {
       apresentacao,
       atas,
       documentos,
+      arts,
       entregas,
       // Portal
       progresso:            projeto.progresso || 0,

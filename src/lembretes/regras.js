@@ -1,5 +1,7 @@
 import { pessoasDa } from "./pessoasTarefa.js";
 import { alertaContato } from "../formularios/etapas.js";
+import { pendentesArt } from "../arts/regras.js";
+import { nomeDisciplina } from "../arts/nomes.js";
 // src/lembretes/regras.js
 // Regras dos lembretes automáticos. Função pura: recebe os dados do sistema e
 // devolve a lista de lembretes com os destinatários. Usada no navegador (sino)
@@ -26,6 +28,7 @@ export const NIVEIS = { urgente: 0, aviso: 1, info: 2 };
  *  briefings [{token,obra_id,resposta}]
  *  contatos  [{id,formulario_id,nome,etapa,etapa_em,created_at,status,responsavel_id}] (respostas de formulários)
  *  formularios [{id,titulo,config}]
+ *  arts      [{projeto_id,disciplina,situacao,arquivo_caminho}] (controle de ARTs; null = tabela ainda não criada)
  *  agora     Date
  */
 export function gerarLembretes(d) {
@@ -152,6 +155,17 @@ export function gerarLembretes(d) {
     const para = resp ? (al.nivel === "urgente" ? [resp, ...gestores] : [resp]) : gestores;
     add({ chave: `contato:${r.id}:${r.etapa || "pendente"}:${al.nivel}`, tipo: "contato", nivel: al.nivel, para,
       titulo: `${al.titulo}: ${r.nome || "sem nome"}`, corpo: al.texto + (f ? ` · ${f.titulo}` : ""), link: { aba: "formularios", formularioId: r.formulario_id, respostaId: r.id } });
+  });
+
+  // 11. ART pendente: projeto concluído sem ART emitida (com PDF) em alguma disciplina → urgente, todo dia
+  //     (a chave muda a cada dia: "Dispensar" só esconde até amanhã)
+  if (Array.isArray(d.arts)) projetos.forEach(p => {
+    const pend = pendentesArt(p, d.arts);
+    if (!pend.length) return;
+    add({ chave: `art:${p.id}:${hoje}`, tipo: "art", nivel: "urgente", para: [...respDe(p), ...gestores],
+      titulo: `ART pendente: ${p.codigo || p.id}`,
+      corpo: `Projeto concluído${p.cliente ? " · " + p.cliente : ""} — falta a ART de ${pend.map(x => nomeDisciplina(x.disciplina)).join(", ")}. Emita e anexe o PDF.`,
+      link: { aba: "arts", artProjetoId: p.id } });
   });
 
   return out.sort((a, b) => NIVEIS[a.nivel] - NIVEIS[b.nivel] || a.titulo.localeCompare(b.titulo, "pt-BR"));

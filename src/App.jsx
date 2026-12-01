@@ -14,12 +14,15 @@ import VozUI from "./escritorio/VozUI.jsx";
 import { useTelaCompartilhada } from "./escritorio/tela.js";
 import TelaUI from "./escritorio/TelaUI.jsx";
 import { useAlertasEscritorio } from "./escritorio/alertas.js";
+import { concluido as artConcluido, pendentesArt as artPendentes } from "./arts/regras.js";
 import ExigirNotificacoes from "./lembretes/ExigirNotificacoes.jsx";
 import { BuscaGlobal, MenuUsuario, CarregandoPagina, CabecalhoPagina } from "./ui/Topo.jsx";
 import { Abas } from "./ui/ds.jsx";
 
 // Abas agrupadas em um único item do menu (cada uma continua sendo uma página)
 const GRUPOS_MENU = {
+  projetos: { label:"Projetos", icone:"pasta", abas:[
+    { id:"projetos", label:"Projetos", icone:"pasta" }, { id:"arts", label:"ARTs", icone:"documento" } ] },
   comercial: { label:"Orçamentos e contratos", linhas:["Orçamentos","e contratos"], icone:"documento", abas:[
     { id:"orcamentos", label:"Orçamentos", icone:"calculadora" }, { id:"contratos", label:"Contratos", icone:"documento" }, { id:"formularios", label:"Formulários", icone:"documento" } ] },
   rotina: { label:"Horas, agenda e tarefas", linhas:["Horas, agenda","e tarefas"], icone:"relogio", abas:[
@@ -56,6 +59,8 @@ const imp_chat = () => import("./paginas/chat.jsx");
 const ChatFlutuante = carregarPagina(imp_chat, "ChatFlutuante");
 const imp_contratos = () => import("./paginas/contratos.jsx");
 const GeradorContratos = carregarPagina(imp_contratos, "GeradorContratos");
+const PainelArts = lazy(() => import("./arts/PainelArts.jsx"));
+const AvisoArtConclusao = lazy(() => import("./arts/PainelArts.jsx").then(m => ({ default: m.AvisoArtConclusao })));
 const PaginaFormularios = carregarPagina(() => import("./formularios/PaginaFormularios.jsx"), "PaginaFormularios");
 const SincronizadorAnexos = lazy(() => import("./formularios/SincronizadorAnexos.jsx"));
 const PaginaAjuda = lazy(() => import("./ajuda/PaginaAjuda.jsx"));
@@ -126,6 +131,7 @@ export default function App(){
   }, []);
   const [modal,     setModal]     = useState(null);
   const [modalH,    setModalH]    = useState(null);
+  const [avisoArt,  setAvisoArt]  = useState(null); // projeto que acabou de ser concluído com ART pendente
   const drive    = useGoogleDrive();
   const timerRef      = useRef(null);
   const expRef        = useRef(null);
@@ -927,6 +933,7 @@ export default function App(){
     if (lk.projetoId) { const p = projetos.find(x => x.id === lk.projetoId); if (p) setModal({ projeto:p, modo:"editar" }); return; }
     if (lk.obraId) { setObraFoco(lk.obraId); setAba("obras"); return; }
     if (lk.tarefaId) { setTarefaFoco(lk.tarefaId); setAba("tarefas"); return; }
+    if (lk.artProjetoId) { window.__wmArtFoco = lk.artProjetoId; window.dispatchEvent(new Event("wm-art-foco")); setAba("arts"); return; }
     if (lk.respostaId) { window.__wmFormFoco = { formularioId: lk.formularioId, respostaId: lk.respostaId }; window.dispatchEvent(new Event("wm-form-foco")); }
     if (lk.aba) setAba(lk.aba);
   };
@@ -940,6 +947,24 @@ export default function App(){
   const voz=useVozEscritorio(presenca, authStatus==="dentro" ? user : null);
   const tela=useTelaCompartilhada(presenca, authStatus==="dentro" ? user : null);
   useAlertasEscritorio({ presenca, voz, tela, usuarios });
+  // ART: na hora em que um projeto vira "concluído" (por qualquer caminho), confere se falta ART e avisa
+  const concluidosRef = useRef(null);
+  useEffect(()=>{
+    if (authStatus!=="dentro" || !projetos.length) return;
+    const agora = new Set(projetos.filter(artConcluido).map(p=>p.id));
+    const antes = concluidosRef.current; concluidosRef.current = agora;
+    if (!antes) return; // primeira carga: só guarda a referência (os antigos ficam com os alertas diários)
+    const novos = projetos.filter(p=>agora.has(p.id) && !antes.has(p.id));
+    novos.forEach(async p=>{
+      const { data, error } = await supabase.from("projeto_arts").select("projeto_id,disciplina,situacao,arquivo_caminho").eq("projeto_id", p.id);
+      if (error) return; // tabela ainda não criada
+      const pend = artPendentes(p, data||[]).map(x=>x.disciplina);
+      if (!pend.length) return;
+      setAvisoArt({ projeto:p, pendentes:pend });
+      notificarSistema("🧾 Emita a ART", `${p.codigo||p.id} foi concluído e ainda não tem ART registrada.`, "wm-art-"+p.id, 15000);
+      window.dispatchEvent(new Event("wm-arts-mudou"));
+    });
+  },[projetos, authStatus]);
   const [authEmail,  setAuthEmail]  = useState("");
   const [authErro,   setAuthErro]   = useState("");
   useEffect(() => {
@@ -1048,7 +1073,8 @@ export default function App(){
   // Menu lateral
   const abasMenu=[
     {id:"dashboard",  label:"Dashboard",     icone:"painel",      grupo:"principal"},
-    {id:"projetos",   label:"Projetos",      icone:"pasta",       grupo:"principal"},
+    {id:"projetos",   label:"Projetos",      icone:"pasta",       grupo:"principal", menu:"projetos"},
+    {id:"arts",       label:"ARTs",          icone:"documento",   grupo:"principal", menu:"projetos"},
     {id:"escritorio", label:"Escritório virtual", linhas:["Escritório","virtual"], icone:"equipe", grupo:"principal"},
     {id:"financeiro", label:"Financeiro",    icone:"grafico",     grupo:"principal"},
     {id:"horas",      label:"Horas",         icone:"relogio",     grupo:"principal", menu:"rotina"},
@@ -1175,6 +1201,7 @@ export default function App(){
             {CABECALHOS[aba]&&<CabecalhoPagina {...CABECALHOS[aba]}/>} 
         {aba==="dashboard" &&<Dashboard projetos={projetos} onAbrirProjeto={abrirP} drive={drive} onImportar={importar} usuarioAtual={user} onIrPara={setAba} permissoes={permissoes.dashboard} tarefas={central.tarefas} registros={registros} calendario={calendario}/>}
         {aba==="escritorio" && <EscritorioVirtual presenca={presenca} voz={voz} tela={tela} usuarios={usuarios} projetos={projetos} user={user} onMensagem={u=>{setChatAberto(true);chatIniciarDM(u).catch(()=>{});}}/>}
+        {aba==="arts"      &&<PainelArts projetos={projetosAba} usuarios={usuarios} usuarioAtual={user}/>}
         {aba==="projetos"  &&<ListaProjetos projetos={projetosAba} onAbrirProjeto={abrirP} onNovoProjeto={novoP} usuarios={usuarios} usuarioAtual={user}/>}
         {aba==="financeiro"&&<Financeiro projetos={projetos}/>}
         {aba==="horas"     &&<AbaHoras registros={registros} setRegistros={setRegistros} usuarios={usuarios} projetos={projetos} usuarioAtual={user} calendario={calendario} onAbrirEncerramento={()=>setModalH("encerramento")}/>}
@@ -1220,6 +1247,8 @@ export default function App(){
       {modal&&<ModalProjeto projeto={modal.projeto} modo={modal.modo} onClose={()=>setModal(null)} onSave={salvarP} onExcluir={excluirP} usuarios={usuarios} usuarioAtual={user}/>}
 
       <ExigirNotificacoes push={push} onSair={()=>{if(window.confirm("Sair do sistema?"))fazerLogout();}}/>
+      {avisoArt&&<Suspense fallback={null}><AvisoArtConclusao projeto={avisoArt.projeto} pendentes={avisoArt.pendentes}
+        onRegistrar={()=>{window.__wmArtFoco=avisoArt.projeto.id;window.dispatchEvent(new Event("wm-art-foco"));setAba("arts");setAvisoArt(null);}} onFechar={()=>setAvisoArt(null)}/></Suspense>}
       <VozUI voz={voz} usuarios={usuarios}/>
       <TelaUI tela={tela} usuarios={usuarios}/>
       {presenca.acenos.length>0&&<div style={{position:"fixed",right:18,bottom:86,zIndex:300,display:"grid",gap:8}} aria-live="polite">

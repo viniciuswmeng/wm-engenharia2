@@ -1,0 +1,198 @@
+// Projetos → ARTs: controle de quais ARTs já foram emitidas, por projeto e disciplina.
+// Projeto concluído sem ART (com PDF) gera alerta todo dia até registrar; a ART emitida aparece no Portal do Cliente.
+import { useEffect, useMemo, useState } from "react";
+import { MAX_MB, dispensarArt, excluirArt, faltaTabelaArts, linkPdf, listarArts, mudarVisibilidade, registrarArt, registrarNaLinhaDoTempo } from "./dados.js";
+import { concluido, situacaoArts } from "./regras.js";
+import { nomeDisciplina } from "./nomes.js";
+
+const K = { mar: "#0a2557", azul: "#1565d8", tx: "#0f1f3d", sub: "#6b7a90", borda: "#e6ecf4", fundo: "#f3f6fb", verde: "#15803d", verm: "#be123c", ambar: "#b45309" };
+const btn = (tipo = "sec", x = {}) => ({ display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 9, padding: "7px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap",
+  ...(tipo === "pri" ? { background: K.azul, color: "#fff", border: "none" } : tipo === "perigo" ? { background: "#fff", color: K.verm, border: "1px solid #fecdd3" } : { background: "#fff", color: K.mar, border: `1px solid ${K.borda}` }), ...x });
+const inp = { border: `1px solid ${K.borda}`, borderRadius: 8, padding: "7px 10px", fontSize: 13.5, fontFamily: "inherit", color: K.tx, background: "#fff", width: "100%", boxSizing: "border-box" };
+const rot = { fontSize: 11, fontWeight: 800, color: K.sub, textTransform: "uppercase", letterSpacing: .4, display: "block", marginBottom: 4 };
+const fmtD = d => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "—");
+const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+export default function PainelArts({ projetos, usuarios, usuarioAtual }) {
+  const [arts, setArts] = useState(null);
+  const [semTabela, setSemTabela] = useState(false);
+  const [filtro, setFiltro] = useState("pendentes");
+  const [busca, setBusca] = useState("");
+  const [aberto, setAberto] = useState(null);
+  const [sel, setSel] = useState([]);
+  const [msg, setMsg] = useState(null);
+  const gestor = ["admin", "gestor"].includes(usuarioAtual?.perfil);
+  const avisar = (t, ok = true) => { setMsg({ t, ok }); setTimeout(() => setMsg(null), ok ? 6000 : 14000); };
+  const carregar = async () => { try { setArts(await listarArts()); setSemTabela(false); } catch (e) { if (faltaTabelaArts(e)) setSemTabela(true); else avisar(e.message, false); setArts([]); } };
+  // eslint-disable-next-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- carrega ao abrir
+  useEffect(() => { carregar(); }, []);
+  // vindo do sino/aviso: abre o projeto
+  useEffect(() => {
+    const ir = () => { const id = window.__wmArtFoco; if (!id) return; window.__wmArtFoco = null; setFiltro("todos"); setBusca(""); setAberto(id); setTimeout(() => document.getElementById("art-" + id)?.scrollIntoView({ behavior: "smooth", block: "center" }), 200); };
+    ir(); window.addEventListener("wm-art-foco", ir);
+    return () => window.removeEventListener("wm-art-foco", ir);
+  }, []);
+
+  const linhas = useMemo(() => (projetos || []).filter(p => p && p.id && String(p.status || "").toUpperCase() !== "CANCELADO").map(p => {
+    const sit = situacaoArts(p, arts || []), conc = concluido(p);
+    return { p, sit, conc, pend: conc ? sit.filter(s => !s.ok).length : 0, okN: sit.filter(s => s.ok).length };
+  }), [projetos, arts]);
+  const cont = useMemo(() => ({
+    pendentes: linhas.filter(l => l.pend).length,
+    andamento: linhas.filter(l => !l.conc).length,
+    emdia: linhas.filter(l => l.conc && !l.pend).length,
+    todos: linhas.length,
+  }), [linhas]);
+  const visiveis = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return linhas.filter(l => (filtro === "pendentes" ? l.pend : filtro === "andamento" ? !l.conc : filtro === "emdia" ? l.conc && !l.pend : true)
+      && (!q || `${l.p.codigo} ${l.p.cliente} ${l.p.id}`.toLowerCase().includes(q)))
+      .sort((a, b) => b.pend - a.pend || String(b.p.dataEntregaReal || "").localeCompare(String(a.p.dataEntregaReal || "")) || String(b.p.codigo).localeCompare(String(a.p.codigo)));
+  }, [linhas, filtro, busca]);
+
+  const dispensarSelecionados = async () => {
+    const motivo = window.prompt(`Dispensar a ART de ${sel.length} projeto(s) (todas as disciplinas pendentes).\nUse para projetos antigos já regularizados ou que não precisam de ART.\n\nMotivo:`, "Projeto antigo — ART emitida antes do controle no sistema");
+    if (!motivo || !motivo.trim()) return;
+    let n = 0;
+    try {
+      for (const id of sel) {
+        const l = linhas.find(x => x.p.id === id); if (!l) continue;
+        for (const s of l.sit.filter(x => !x.ok)) { await dispensarArt({ projetoId: id, disciplina: s.disciplina, motivo, por: usuarioAtual?.nome }); n++; }
+      }
+      avisar(`${n} ART(s) dispensada(s).`);
+    } catch (e) { avisar(e.message, false); }
+    setSel([]); carregar();
+  };
+
+  if (semTabela) return <div style={{ fontSize: 13.5, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10, padding: "12px 14px" }}>Para ativar o controle de ARTs, rode no Supabase o arquivo <b>supabase/arts.sql</b>.</div>;
+  if (!arts) return <div style={{ color: K.sub, fontSize: 13 }}>Carregando…</div>;
+  return (
+    <div style={{ display: "grid", gap: 14, paddingBottom: 40 }}>
+      <div>
+        <h1 style={{ margin: 0, color: K.mar, fontSize: 26 }}>Controle de ARTs</h1>
+        <div style={{ color: K.sub, fontSize: 13.5, marginTop: 4 }}>Projeto concluído sem ART emitida (com o PDF anexado) gera alerta todo dia. A ART anexada aparece no Portal do Cliente.</div>
+      </div>
+      {msg && <div role="status" style={{ fontSize: 13, fontWeight: 600, borderRadius: 10, padding: "9px 14px", color: msg.ok ? "#166534" : "#9f1239", background: msg.ok ? "#f0fdf4" : "#fff1f2", border: `1px solid ${msg.ok ? "#bbf7d0" : "#fecdd3"}` }}>{msg.t}</div>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 10 }}>
+        {[["pendentes", "Concluídos sem ART", cont.pendentes, cont.pendentes ? "#dc2626" : K.verde], ["emdia", "Concluídos com ART em dia", cont.emdia, K.verde], ["andamento", "Em andamento", cont.andamento, K.azul]].map(([k, r, n, cor]) => (
+          <button key={k} type="button" onClick={() => setFiltro(k)} style={{ textAlign: "left", background: "#fff", border: `1.5px solid ${filtro === k ? cor : K.borda}`, borderRadius: 14, padding: "12px 14px", cursor: "pointer", fontFamily: "inherit" }}>
+            <div style={{ fontSize: 28, fontWeight: 800, color: cor }}>{n}</div><div style={{ fontSize: 12.5, color: K.sub, fontWeight: 600 }}>{r}</div>
+          </button>))}
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        {[["pendentes", "Pendentes"], ["emdia", "Em dia"], ["andamento", "Em andamento"], ["todos", "Todos"]].map(([k, l]) => <button key={k} type="button" onClick={() => setFiltro(k)} style={btn(filtro === k ? "pri" : "sec", { padding: "5px 10px" })}>{l} <small style={{ opacity: .75 }}>{cont[k]}</small></button>)}
+        <input value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar código ou cliente…" style={{ ...inp, width: 220, flex: "0 1 220px" }} />
+        <span style={{ flex: 1 }} />
+        {filtro === "pendentes" && visiveis.length > 0 && <>
+          <label style={{ fontSize: 12.5, color: K.sub, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={sel.length === visiveis.length} onChange={e => setSel(e.target.checked ? visiveis.map(l => l.p.id) : [])} />Selecionar todos</label>
+          {sel.length > 0 && <button type="button" onClick={dispensarSelecionados} style={btn()}>Dispensar {sel.length} selecionado(s)…</button>}
+        </>}
+      </div>
+      {!visiveis.length && <div style={{ fontSize: 13.5, color: K.sub, background: K.fundo, borderRadius: 10, padding: "12px 14px" }}>{filtro === "pendentes" ? "Nenhuma ART pendente. 👏" : "Nenhum projeto neste filtro."}</div>}
+      {visiveis.map(l => (
+        <LinhaProjeto key={l.p.id} l={l} aberto={aberto === l.p.id} onAbrir={() => setAberto(a => (a === l.p.id ? null : l.p.id))}
+          marcado={sel.includes(l.p.id)} onMarcar={filtro === "pendentes" ? v => setSel(s => (v ? [...s, l.p.id] : s.filter(x => x !== l.p.id))) : null}
+          usuarios={usuarios} usuarioAtual={usuarioAtual} gestor={gestor} avisar={avisar} onMudou={carregar} />))}
+    </div>
+  );
+}
+
+function LinhaProjeto({ l, aberto, onAbrir, marcado, onMarcar, usuarios, usuarioAtual, gestor, avisar, onMudou }) {
+  const { p, sit, conc, pend } = l;
+  return (
+    <div id={"art-" + p.id} style={{ background: "#fff", border: `1px solid ${pend ? "#fecaca" : K.borda}`, borderRadius: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", flexWrap: "wrap" }}>
+        {onMarcar && <input type="checkbox" aria-label={`Selecionar ${p.codigo}`} checked={marcado} onChange={e => onMarcar(e.target.checked)} />}
+        <button type="button" onClick={onAbrir} aria-expanded={aberto} style={{ flex: 1, minWidth: 220, display: "flex", alignItems: "center", gap: 10, border: "none", background: "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left", padding: 0 }}>
+          <span style={{ fontSize: 11.5, fontWeight: 700, borderRadius: 20, padding: "2px 9px", whiteSpace: "nowrap", ...(pend ? { background: "#fef2f2", color: "#dc2626" } : conc ? { background: "#f0fdf4", color: K.verde } : { background: "#eff6ff", color: K.azul }) }}>{pend ? `⚠ ${pend} ART pendente${pend > 1 ? "s" : ""}` : conc ? "✓ Em dia" : "Em andamento"}</span>
+          <b style={{ color: K.tx, fontSize: 14 }}>{p.codigo || p.id}</b>
+          <span style={{ color: K.sub, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.cliente}</span>
+        </button>
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          {sit.map(s => <span key={s.disciplina} title={nomeDisciplina(s.disciplina)} style={{ fontSize: 11.5, fontWeight: 700, borderRadius: 6, padding: "2px 7px", ...(s.ok ? { background: "#f0fdf4", color: K.verde } : conc ? { background: "#fef2f2", color: "#dc2626" } : { background: K.fundo, color: K.sub }) }}>{s.ok ? "✓ " : ""}{s.disciplina}</span>)}
+        </div>
+        {p.dataEntregaReal && <span style={{ fontSize: 12, color: K.sub }}>concluído {fmtD(p.dataEntregaReal)}</span>}
+      </div>
+      {aberto && (
+        <div style={{ padding: "0 14px 14px", display: "grid", gap: 10 }}>
+          {sit.map(s => <Disciplina key={s.disciplina} p={p} s={s} conc={conc} usuarios={usuarios} usuarioAtual={usuarioAtual} gestor={gestor} avisar={avisar} onMudou={onMudou} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Disciplina({ p, s, conc, usuarios, usuarioAtual, gestor, avisar, onMudou }) {
+  const [form, setForm] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const engenheiros = (usuarios || []).filter(u => u.ativo !== false).map(u => u.nome);
+  const novo = () => setForm({ numero: "", responsavel: usuarioAtual?.nome || "", data: hoje(), arquivo: null, visivel: true });
+  const salvar = async () => {
+    setOcupado(true);
+    try {
+      await registrarArt({ projetoId: p.id, disciplina: s.disciplina, numero: form.numero, responsavel: form.responsavel, dataEmissao: form.data, arquivo: form.arquivo, visivelCliente: form.visivel, por: usuarioAtual?.nome });
+      if (form.visivel) await registrarNaLinhaDoTempo(p.id, `ART emitida — ${nomeDisciplina(s.disciplina)}`, `ART nº ${form.numero.trim()} disponível para download nos documentos do projeto.`, usuarioAtual);
+      setForm(null); avisar(`ART de ${nomeDisciplina(s.disciplina)} registrada${form.visivel ? " e publicada no Portal do Cliente" : ""}.`); onMudou();
+    } catch (e) { avisar(/projeto_arts_completa/.test(e.message || "") ? "Faltou o número ou o PDF." : e.message, false); }
+    finally { setOcupado(false); }
+  };
+  const dispensar = async () => {
+    const motivo = window.prompt(`Por que ${nomeDisciplina(s.disciplina)} de ${p.codigo} não precisa de ART?`, "");
+    if (!motivo || !motivo.trim()) return;
+    try { await dispensarArt({ projetoId: p.id, disciplina: s.disciplina, motivo, por: usuarioAtual?.nome }); avisar("Dispensa registrada."); onMudou(); } catch (e) { avisar(e.message, false); }
+  };
+  return (
+    <div style={{ border: `1px solid ${!s.ok && conc ? "#fecaca" : K.borda}`, borderRadius: 10, padding: 10, background: !s.ok && conc ? "#fffafa" : K.fundo }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <b style={{ color: K.mar, fontSize: 14 }}>{nomeDisciplina(s.disciplina)}</b>
+        <span style={{ fontSize: 12, fontWeight: 700, color: s.ok ? K.verde : conc ? "#dc2626" : K.sub }}>{s.ok ? "ART em dia" : conc ? "Falta emitir e anexar a ART" : "Projeto em andamento"}</span>
+        <span style={{ flex: 1 }} />
+        {!form && <button type="button" onClick={novo} style={btn(!s.ok ? "pri" : "sec")}>+ Registrar ART emitida</button>}
+        {!form && !s.ok && <button type="button" onClick={dispensar} style={btn()} title="Quando essa disciplina não precisa de ART">Não precisa de ART…</button>}
+      </div>
+      {s.arts.map(a => (
+        <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", background: "#fff", border: `1px solid ${K.borda}`, borderRadius: 8, padding: "7px 10px", marginTop: 8, fontSize: 13 }}>
+          {a.situacao === "emitida" ? <>
+            <span>🧾 <b>ART nº {a.numero}</b>{a.responsavel ? ` · ${a.responsavel}` : ""} · emitida {fmtD(a.data_emissao)}</span>
+            <span style={{ flex: 1 }} />
+            <button type="button" style={btn("sec", { padding: "3px 9px", fontSize: 12 })} onClick={async () => { try { window.open(await linkPdf(a.arquivo_caminho), "_blank", "noopener"); } catch (e) { avisar(e.message, false); } }}>Ver PDF</button>
+            <label style={{ fontSize: 12, color: K.sub, display: "flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={!!a.visivel_cliente} onChange={async e => { try { await mudarVisibilidade(a.id, e.target.checked); onMudou(); } catch (er) { avisar(er.message, false); } }} />No portal do cliente</label>
+          </> : <>
+            <span style={{ color: K.sub }}>Dispensada: {a.motivo} <small>({a.criado_por || "—"}, {fmtD(a.created_at)})</small></span>
+            <span style={{ flex: 1 }} />
+          </>}
+          {gestor && <button type="button" style={btn("perigo", { padding: "3px 9px", fontSize: 12 })} onClick={async () => { if (!window.confirm(a.situacao === "emitida" ? `Excluir o registro da ART nº ${a.numero}? O PDF também é apagado e sai do portal.` : "Desfazer a dispensa?")) return; try { await excluirArt(a); onMudou(); } catch (e) { avisar(e.message, false); } }}>Excluir</button>}
+        </div>))}
+      {form && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 8, marginTop: 10, background: "#fff", border: `1px solid ${K.borda}`, borderRadius: 10, padding: 10 }}>
+          <label><span style={rot}>Número da ART *</span><input value={form.numero} maxLength={40} onChange={e => setForm({ ...form, numero: e.target.value })} placeholder="Ex.: MG20260123456" style={inp} autoFocus /></label>
+          <label><span style={rot}>Responsável técnico</span><input value={form.responsavel} maxLength={120} list="arts-eng" onChange={e => setForm({ ...form, responsavel: e.target.value })} style={inp} /><datalist id="arts-eng">{engenheiros.map(n => <option key={n} value={n} />)}</datalist></label>
+          <label><span style={rot}>Data de emissão</span><input type="date" value={form.data} onChange={e => setForm({ ...form, data: e.target.value })} style={inp} /></label>
+          <label style={{ gridColumn: "1/-1" }}><span style={rot}>PDF da ART * (até {MAX_MB} MB)</span><input type="file" accept="application/pdf,.pdf" onChange={e => setForm({ ...form, arquivo: e.target.files?.[0] || null })} style={{ ...inp, padding: 6 }} /></label>
+          <label style={{ gridColumn: "1/-1", display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={form.visivel} onChange={e => setForm({ ...form, visivel: e.target.checked })} />Mostrar no Portal do Cliente (o cliente pode baixar o PDF)</label>
+          <div style={{ gridColumn: "1/-1", display: "flex", gap: 8 }}>
+            <button type="button" disabled={ocupado || !form.numero.trim() || !form.arquivo} onClick={salvar} style={btn("pri", { opacity: ocupado || !form.numero.trim() || !form.arquivo ? .6 : 1 })}>{ocupado ? "Enviando…" : "Salvar ART"}</button>
+            <button type="button" onClick={() => setForm(null)} style={btn()}>Cancelar</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Aviso na hora em que um projeto vira "concluído" com ART pendente
+export function AvisoArtConclusao({ projeto, pendentes, onRegistrar, onFechar }) {
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="avisoArtTit" style={{ position: "fixed", inset: 0, zIndex: 9000, background: "rgba(10,37,87,.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div style={{ background: "#fff", borderRadius: 16, maxWidth: 460, width: "100%", padding: 22, boxShadow: "0 30px 80px rgba(0,0,0,.35)", color: K.tx }}>
+        <div style={{ fontSize: 34 }}>🧾</div>
+        <h2 id="avisoArtTit" style={{ margin: "8px 0 6px", color: K.mar, fontSize: 20 }}>Projeto concluído: emita a ART</h2>
+        <p style={{ margin: 0, fontSize: 14, color: K.sub, lineHeight: 1.5 }}><b style={{ color: K.tx }}>{projeto.codigo}</b>{projeto.cliente ? ` · ${projeto.cliente}` : ""} foi marcado como concluído e ainda não tem ART de <b style={{ color: "#dc2626" }}>{pendentes.map(nomeDisciplina).join(", ")}</b>. O sistema vai alertar todo dia até a ART ser registrada com o PDF.</p>
+        <div style={{ display: "flex", gap: 8, marginTop: 18, flexWrap: "wrap" }}>
+          <button type="button" onClick={onRegistrar} style={btn("pri")} autoFocus>Registrar ART agora</button>
+          <button type="button" onClick={onFechar} style={btn()}>Depois</button>
+        </div>
+      </div>
+    </div>
+  );
+}
