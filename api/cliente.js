@@ -153,8 +153,14 @@ export default async function handler(req) {
     const artsRaw = await supabaseGet('projeto_arts',
       `projeto_id=eq.${encodeURIComponent(projeto.id)}&situacao=eq.emitida&visivel_cliente=eq.true&arquivo_caminho=not.is.null&order=data_emissao.desc.nullslast&select=disciplina,numero,responsavel,data_emissao,arquivo_caminho`
     ).catch(() => []);
-    const arts = (await Promise.all((artsRaw || []).filter(a => /^arts\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.pdf$/.test(a.arquivo_caminho || '')).slice(0, 30).map(async a => ({
-      disciplina: NOMES_ART[a.disciplina] || a.disciplina, numero: String(a.numero || '').slice(0, 40), responsavel: String(a.responsavel || '').slice(0, 120),
+    // uma ART pode cobrir várias disciplinas (mesmo PDF): junta numa linha só
+    const porArquivo = new Map();
+    (artsRaw || []).filter(a => /^arts\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.pdf$/.test(a.arquivo_caminho || '')).forEach(a => {
+      const g = porArquivo.get(a.arquivo_caminho);
+      if (g) g.discs.push(a.disciplina); else porArquivo.set(a.arquivo_caminho, { ...a, discs: [a.disciplina] });
+    });
+    const arts = (await Promise.all([...porArquivo.values()].slice(0, 30).map(async a => ({
+      disciplina: a.discs.map(d => NOMES_ART[d] || d).join(', '), numero: String(a.numero || '').slice(0, 40), responsavel: String(a.responsavel || '').slice(0, 120),
       data: a.data_emissao || null, link: await linkAssinado(a.arquivo_caminho, 86400),
     })))).filter(a => a.link);
 

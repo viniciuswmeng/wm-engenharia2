@@ -115,24 +115,26 @@ function LinhaProjeto({ l, aberto, onAbrir, marcado, onMarcar, usuarios, usuario
       </div>
       {aberto && (
         <div style={{ padding: "0 14px 14px", display: "grid", gap: 10 }}>
-          {sit.map(s => <Disciplina key={s.disciplina} p={p} s={s} conc={conc} usuarios={usuarios} usuarioAtual={usuarioAtual} gestor={gestor} avisar={avisar} onMudou={onMudou} />)}
+          {sit.map(s => <Disciplina key={s.disciplina} p={p} s={s} todas={sit} todasArts={sit.flatMap(x => x.arts)} conc={conc} usuarios={usuarios} usuarioAtual={usuarioAtual} gestor={gestor} avisar={avisar} onMudou={onMudou} />)}
         </div>
       )}
     </div>
   );
 }
 
-function Disciplina({ p, s, conc, usuarios, usuarioAtual, gestor, avisar, onMudou }) {
+function Disciplina({ p, s, todas, todasArts, conc, usuarios, usuarioAtual, gestor, avisar, onMudou }) {
   const [form, setForm] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const engenheiros = (usuarios || []).filter(u => u.ativo !== false).map(u => u.nome);
-  const novo = () => setForm({ numero: "", responsavel: usuarioAtual?.nome || "", data: hoje(), arquivo: null, visivel: true });
+  const novo = () => setForm({ numero: "", responsavel: usuarioAtual?.nome || "", data: hoje(), arquivo: null, visivel: true, discs: [s.disciplina] });
+  const outrasDa = a => todasArts.filter(x => x.arquivo_caminho && x.arquivo_caminho === a.arquivo_caminho && x.disciplina !== a.disciplina).map(x => x.disciplina);
   const salvar = async () => {
     setOcupado(true);
     try {
-      await registrarArt({ projetoId: p.id, disciplina: s.disciplina, numero: form.numero, responsavel: form.responsavel, dataEmissao: form.data, arquivo: form.arquivo, visivelCliente: form.visivel, por: usuarioAtual?.nome });
-      if (form.visivel) await registrarNaLinhaDoTempo(p.id, `ART emitida — ${nomeDisciplina(s.disciplina)}`, `ART nº ${form.numero.trim()} disponível para download nos documentos do projeto.`, usuarioAtual);
-      setForm(null); avisar(`ART de ${nomeDisciplina(s.disciplina)} registrada${form.visivel ? " e publicada no Portal do Cliente" : ""}.`); onMudou();
+      await registrarArt({ projetoId: p.id, disciplinas: form.discs, numero: form.numero, responsavel: form.responsavel, dataEmissao: form.data, arquivo: form.arquivo, visivelCliente: form.visivel, por: usuarioAtual?.nome });
+      const nomes = form.discs.map(nomeDisciplina).join(", ");
+      if (form.visivel) await registrarNaLinhaDoTempo(p.id, `ART emitida — ${nomes}`, `ART nº ${form.numero.trim()} disponível para download nos documentos do projeto.`, usuarioAtual);
+      setForm(null); avisar(`ART de ${nomes} registrada${form.visivel ? " e publicada no Portal do Cliente" : ""}.`); onMudou();
     } catch (e) { avisar(/projeto_arts_completa/.test(e.message || "") ? "Faltou o número ou o PDF." : e.message, false); }
     finally { setOcupado(false); }
   };
@@ -153,25 +155,30 @@ function Disciplina({ p, s, conc, usuarios, usuarioAtual, gestor, avisar, onMudo
       {s.arts.map(a => (
         <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", background: "#fff", border: `1px solid ${K.borda}`, borderRadius: 8, padding: "7px 10px", marginTop: 8, fontSize: 13 }}>
           {a.situacao === "emitida" ? <>
-            <span>🧾 <b>ART nº {a.numero}</b>{a.responsavel ? ` · ${a.responsavel}` : ""} · emitida {fmtD(a.data_emissao)}</span>
+            <span>🧾 <b>ART nº {a.numero}</b>{a.responsavel ? ` · ${a.responsavel}` : ""} · emitida {fmtD(a.data_emissao)}{outrasDa(a).length > 0 && <small style={{ color: K.azul, fontWeight: 700 }}> · também cobre {outrasDa(a).join(", ")}</small>}</span>
             <span style={{ flex: 1 }} />
             <button type="button" style={btn("sec", { padding: "3px 9px", fontSize: 12 })} onClick={async () => { try { window.open(await linkPdf(a.arquivo_caminho), "_blank", "noopener"); } catch (e) { avisar(e.message, false); } }}>Ver PDF</button>
-            <label style={{ fontSize: 12, color: K.sub, display: "flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={!!a.visivel_cliente} onChange={async e => { try { await mudarVisibilidade(a.id, e.target.checked); onMudou(); } catch (er) { avisar(er.message, false); } }} />No portal do cliente</label>
+            <label style={{ fontSize: 12, color: K.sub, display: "flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={!!a.visivel_cliente} onChange={async e => { try { await mudarVisibilidade(a, e.target.checked); onMudou(); } catch (er) { avisar(er.message, false); } }} />No portal do cliente</label>
           </> : <>
             <span style={{ color: K.sub }}>Dispensada: {a.motivo} <small>({a.criado_por || "—"}, {fmtD(a.created_at)})</small></span>
             <span style={{ flex: 1 }} />
           </>}
-          {gestor && <button type="button" style={btn("perigo", { padding: "3px 9px", fontSize: 12 })} onClick={async () => { if (!window.confirm(a.situacao === "emitida" ? `Excluir o registro da ART nº ${a.numero}? O PDF também é apagado e sai do portal.` : "Desfazer a dispensa?")) return; try { await excluirArt(a); onMudou(); } catch (e) { avisar(e.message, false); } }}>Excluir</button>}
+          {gestor && <button type="button" style={btn("perigo", { padding: "3px 9px", fontSize: 12 })} onClick={async () => { if (!window.confirm(a.situacao === "emitida" ? `Excluir o registro da ART nº ${a.numero}${outrasDa(a).length ? ` (ela também cobre ${outrasDa(a).join(", ")} — sai de todas)` : ""}? O PDF também é apagado e sai do portal.` : "Desfazer a dispensa?")) return; try { await excluirArt(a); onMudou(); } catch (e) { avisar(e.message, false); } }}>Excluir</button>}
         </div>))}
       {form && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 8, marginTop: 10, background: "#fff", border: `1px solid ${K.borda}`, borderRadius: 10, padding: 10 }}>
           <label><span style={rot}>Número da ART *</span><input value={form.numero} maxLength={40} onChange={e => setForm({ ...form, numero: e.target.value })} placeholder="Ex.: MG20260123456" style={inp} autoFocus /></label>
           <label><span style={rot}>Responsável técnico</span><input value={form.responsavel} maxLength={120} list="arts-eng" onChange={e => setForm({ ...form, responsavel: e.target.value })} style={inp} /><datalist id="arts-eng">{engenheiros.map(n => <option key={n} value={n} />)}</datalist></label>
           <label><span style={rot}>Data de emissão</span><input type="date" value={form.data} onChange={e => setForm({ ...form, data: e.target.value })} style={inp} /></label>
+          {todas.length > 1 && <div style={{ gridColumn: "1/-1" }}><span style={rot}>Disciplinas cobertas por esta ART *</span>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{todas.map(t => { const on = form.discs.includes(t.disciplina); return (
+              <label key={t.disciplina} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, border: `1.5px solid ${on ? K.azul : K.borda}`, background: on ? "#eff6ff" : "#fff", borderRadius: 8, padding: "5px 9px", cursor: "pointer" }}>
+                <input type="checkbox" checked={on} onChange={e => setForm({ ...form, discs: e.target.checked ? [...form.discs, t.disciplina] : form.discs.filter(x => x !== t.disciplina) })} />
+                {nomeDisciplina(t.disciplina)}{t.ok && <small style={{ color: K.verde }}> (já tem)</small>}</label>); })}</div></div>}
           <label style={{ gridColumn: "1/-1" }}><span style={rot}>PDF da ART * (até {MAX_MB} MB)</span><input type="file" accept="application/pdf,.pdf" onChange={e => setForm({ ...form, arquivo: e.target.files?.[0] || null })} style={{ ...inp, padding: 6 }} /></label>
           <label style={{ gridColumn: "1/-1", display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={form.visivel} onChange={e => setForm({ ...form, visivel: e.target.checked })} />Mostrar no Portal do Cliente (o cliente pode baixar o PDF)</label>
           <div style={{ gridColumn: "1/-1", display: "flex", gap: 8 }}>
-            <button type="button" disabled={ocupado || !form.numero.trim() || !form.arquivo} onClick={salvar} style={btn("pri", { opacity: ocupado || !form.numero.trim() || !form.arquivo ? .6 : 1 })}>{ocupado ? "Enviando…" : "Salvar ART"}</button>
+            <button type="button" disabled={ocupado || !form.numero.trim() || !form.arquivo || !form.discs.length} onClick={salvar} style={btn("pri", { opacity: ocupado || !form.numero.trim() || !form.arquivo ? .6 : 1 })}>{ocupado ? "Enviando…" : "Salvar ART"}</button>
             <button type="button" onClick={() => setForm(null)} style={btn()}>Cancelar</button>
           </div>
         </div>
