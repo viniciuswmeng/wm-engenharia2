@@ -10,7 +10,10 @@ export const CHECK_INTERVAL   = 60 * 60 * 1000; // 1 hora
 
 // Solicitar permissão de notificação ao carregar
 export function pedirPermissaoNotificacao() {
-  if ("Notification" in window && Notification.permission === "default") {
+  // No celular o pedido só pode sair de um toque da pessoa (o iPhone bloqueia de vez se o sistema pedir sozinho):
+  // lá a permissão é pedida pelo botão do sino.
+  const celular = /iPhone|iPad|iPod|Android|Mobi/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if ("Notification" in window && Notification.permission === "default" && !celular) {
     Notification.requestPermission();
   }
   // Desbloquear AudioContext no primeiro clique (política dos browsers modernos)
