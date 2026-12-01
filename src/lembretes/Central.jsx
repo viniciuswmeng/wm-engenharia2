@@ -46,7 +46,21 @@ function ConfigPush({ push, gestor }) {
   const [chaves, setChaves] = useState(null);
   const [msg, setMsg] = useState("");
   const e = push.estado;
-  if (e === "sem-suporte") return <div style={{ fontSize: 12, color: C.cinzaClaro }}>Este navegador não suporta notificações. Use o Chrome ou o Edge.</div>;
+  if (e === "sem-suporte") {
+    const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const app = window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    if (ios && !app) return (
+      <div style={{ fontSize: 12.5, color: C.azulEscuro, lineHeight: 1.5 }}>
+        <b>No iPhone, as notificações só funcionam com o sistema instalado na tela de início:</b>
+        <ol style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+          <li>Abra o sistema no <b>Safari</b>.</li>
+          <li>Toque em <b>Compartilhar</b> (quadrado com seta ↑) → <b>Adicionar à Tela de Início</b>.</li>
+          <li>Abra pelo ícone <b>WM</b> que apareceu, entre e ative as notificações aqui no sino.</li>
+        </ol>
+      </div>);
+    if (ios) return <div style={{ fontSize: 12, color: C.cinzaClaro }}>Para receber notificações no iPhone, atualize o iOS (versão 16.4 ou mais nova).</div>;
+    return <div style={{ fontSize: 12, color: C.cinzaClaro }}>Este navegador não suporta notificações. Use o Chrome ou o Edge.</div>;
+  }
   if (e === "verificando") return <div style={{ fontSize: 12, color: C.cinzaClaro }}>Verificando notificações…</div>;
   if (e === "sem-chave") return (
     <div style={{ fontSize: 12, color: C.azulEscuro }}>
