@@ -78,7 +78,14 @@ function ConfigPush({ push, gestor }) {
         <div style={{ color: "#b45309", marginTop: 4 }}>A chave privada não fica salva em lugar nenhum: copie agora.</div>
       </div>}
     </div>);
-  if (e === "bloqueado") return <div style={{ fontSize: 12, color: "#b45309" }}>Notificações bloqueadas neste navegador. Libere no cadeado ao lado do endereço do site.</div>;
+  if (e === "bloqueado") {
+    const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const android = /Android/i.test(navigator.userAgent);
+    return <div style={{ fontSize: 12, color: "#b45309", lineHeight: 1.5 }}>Notificações bloqueadas. {ios
+      ? <>No iPhone: abra os <b>Ajustes</b> → <b>Notificações</b> → <b>WM</b> → ligue <b>Permitir Notificações</b>. Depois feche e abra o app WM de novo.</>
+      : android ? <>No Android: toque nos <b>⋮</b> do Chrome → <b>Configurações</b> → <b>Configurações do site</b> → <b>Notificações</b> → permita o site do sistema. Depois recarregue.</>
+      : <>Libere no ícone ao lado do endereço do site (cadeado ou ⚙) → <b>Notificações</b> → <b>Permitir</b>, e recarregue.</>}</div>;
+  }
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: C.azulEscuro, flexWrap: "wrap" }}>
       <span>Notificações no computador: <b style={{ color: e === "ligado" ? "#16a34a" : C.cinzaClaro }}>{e === "ligado" ? "ativas" : "desligadas"}</b></span>
