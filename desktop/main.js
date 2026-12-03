@@ -3,7 +3,7 @@
 // chamadas, "chamar atenção", chat e alertas continuam chegando.
 // Segurança: a página não tem acesso ao Node/Windows (contextIsolation + sandbox, sem nodeIntegration);
 // só o domínio do sistema (e o login do Google/Supabase) abre dentro do app — o resto abre no navegador.
-const { app, BrowserWindow, Tray, Menu, shell, nativeImage, session, desktopCapturer, Notification } = require("electron");
+const { app, BrowserWindow, Tray, Menu, shell, nativeImage, session, desktopCapturer, Notification, ipcMain, screen } = require("electron");
 const path = require("path");
 
 const URL_SISTEMA = "https://sistema.wmengenhariaintegrada.com.br/";
@@ -37,7 +37,7 @@ function criarJanela() {
   janela = new BrowserWindow({
     width: 1400, height: 900, minWidth: 900, minHeight: 600, show: false, icon: icone, backgroundColor: "#0d1e35", title: "WM Engenharia",
     autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: true, backgroundThrottling: false },
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: true, backgroundThrottling: false, autoplayPolicy: "no-user-gesture-required" },
   });
   janela.setMenu(null);
   janela.loadURL(URL_SISTEMA);
@@ -66,6 +66,50 @@ function criarJanela() {
   });
   janela.on("closed", () => { janela = null; });
 }
+
+// ── Alerta de tela inteira ("chamar atenção" / chamada): cobre todos os monitores, na frente de tudo,
+//    mesmo com a janela do WM fechada (o app segue na bandeja). Só o sistema WM pode pedir.
+let alertas = [], ultimoAlerta = 0, fimAlerta = null;
+const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function fecharAlertas() { clearTimeout(fimAlerta); alertas.forEach(w => { if (!w.isDestroyed()) w.destroy(); }); alertas = []; }
+function alertaTelaInteira({ tipo, de }) {
+  const agora = Date.now();
+  if (agora - ultimoAlerta < 4000) return; // no máximo um alerta a cada 4 s
+  ultimoAlerta = agora;
+  fecharAlertas();
+  const nome = escHtml(de || "Alguém da equipe");
+  const t = { atencao: ["📳", `${nome} está chamando sua atenção!`, "Abrir o WM"],
+              voz: ["📞", `${nome} está te ligando`, "Abrir e atender"],
+              video: ["🎥", `${nome} chamou você para uma chamada de vídeo`, "Abrir e entrar"] }[tipo] || ["📳", nome, "Abrir o WM"];
+  const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<style>html,body{margin:0;height:100%;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;user-select:none}
+body{background:rgba(10,37,87,.62);display:flex;align-items:center;justify-content:center;animation:fundo 1.2s ease-in-out infinite alternate}
+@keyframes fundo{from{background:rgba(10,37,87,.55)}to{background:rgba(21,101,216,.45)}}
+.c{background:#fff;border-radius:26px;padding:38px 46px 30px;text-align:center;box-shadow:0 30px 90px rgba(0,0,0,.45);max-width:640px;animation:treme .6s ease-in-out 0s 4}
+@keyframes treme{0%,100%{transform:translate(0,0)}15%{transform:translate(-22px,8px) rotate(-1.5deg)}30%{transform:translate(20px,-10px) rotate(1.5deg)}45%{transform:translate(-16px,-6px)}60%{transform:translate(16px,10px)}75%{transform:translate(-8px,4px)}}
+.e{font-size:84px;line-height:1;animation:pulsa 1s ease-in-out infinite}@keyframes pulsa{50%{transform:scale(1.15)}}
+h1{margin:16px 0 6px;font-size:34px;color:#0a2557;line-height:1.2}p{margin:0;color:#5b6b82;font-size:16px}
+.b{margin-top:26px;display:flex;gap:12px;justify-content:center}
+a{display:inline-block;text-decoration:none;font-weight:700;font-size:17px;border-radius:12px;padding:13px 26px}
+.p{background:#1565d8;color:#fff}.s{background:#eef2f8;color:#0a2557}</style>
+<div class="c"><div class="e">${t[0]}</div><h1>${t[1]}</h1><p>WM Engenharia</p>
+<div class="b"><a class="p" href="#abrir">${t[2]}</a><a class="s" href="#ok">Agora não</a></div></div>`;
+  screen.getAllDisplays().forEach((d, i) => {
+    const w = new BrowserWindow({ ...d.bounds, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, resizable: false, movable: false, minimizable: false, maximizable: false,
+      focusable: true, show: false, hasShadow: false, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, javascript: false } });
+    w.setAlwaysOnTop(true, "screen-saver"); w.setVisibleOnAllWorkspaces(true);
+    w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+    w.webContents.on("did-navigate-in-page", (e, url) => { const h = new URL(url).hash; fecharAlertas(); if (h === "#abrir") mostrar(); });
+    w.webContents.on("will-navigate", e => e.preventDefault());
+    w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    w.once("ready-to-show", () => { w.showInactive(); if (i === 0) { w.show(); w.focus(); } });
+    alertas.push(w);
+  });
+  if (janela && !janela.isFocused()) janela.flashFrame(true);
+  fimAlerta = setTimeout(fecharAlertas, tipo === "atencao" ? 20000 : 45000); // some sozinho se ninguém clicar
+}
+ipcMain.on("wm-alerta", (e, d) => { if (doSistema(e.senderFrame?.url || e.sender.getURL())) alertaTelaInteira(d || {}); });
+ipcMain.on("wm-alerta-fim", e => { if (doSistema(e.senderFrame?.url || e.sender.getURL())) fecharAlertas(); });
 
 function criarBandeja() {
   bandeja = new Tray(icone.resize({ width: 16, height: 16 }));

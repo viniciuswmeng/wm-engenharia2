@@ -50,6 +50,9 @@ function tremer() {
   try { navigator.vibrate?.([200, 80, 200]); } catch { /* sem vibração */ }
 }
 
+// App do Windows (instalador WM): alerta de tela inteira, na frente de tudo, mesmo com a janela fechada
+const desk = () => (typeof window !== "undefined" && window.wmDesktop && window.wmDesktop.app ? window.wmDesktop : null);
+
 export function useAlertasEscritorio({ presenca, voz, tela, usuarios }) {
   const nome = id => (usuarios || []).find(u => u.id === id)?.nome || "Alguém da equipe";
   const vistos = useRef(new Set());
@@ -61,6 +64,7 @@ export function useAlertasEscritorio({ presenca, voz, tela, usuarios }) {
       vistos.current.add(a.id);
       if (a.tipo === "atencao") {
         tremer(); somAtencao();
+        desk()?.alertaTelaInteira({ tipo: "atencao", de: nome(a.de) });
         notificar(`📳 ${nome(a.de)} está chamando sua atenção!`, "Abra o sistema WM para responder.", "wm-atencao-" + a.de, true);
         piscar(`📳 ${nome(a.de).split(" ")[0]} chamou você!`);
       } else {
@@ -75,9 +79,10 @@ export function useAlertasEscritorio({ presenca, voz, tela, usuarios }) {
   useEffect(() => {
     if (fase !== "recebendo") return undefined;
     const n = notificar(`📞 ${nome(com)} está chamando você para conversar`, "Clique para abrir o sistema e atender.", "wm-voz", true);
+    desk()?.alertaTelaInteira({ tipo: "voz", de: nome(com) });
     piscar(`📞 ${nome(com).split(" ")[0]} está chamando…`, 30000);
     somToque(); const t = setInterval(somToque, 2200);
-    return () => { clearInterval(t); n?.close(); parar(); };
+    return () => { clearInterval(t); n?.close(); parar(); desk()?.fecharAlerta(); };
   }, [fase, com]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // convites de chamada de vídeo
@@ -87,8 +92,9 @@ export function useAlertasEscritorio({ presenca, voz, tela, usuarios }) {
     if (!convites.length) return undefined;
     const c = convites[convites.length - 1];
     const n = notificar(`🎥 ${nome(c.de)} chamou você para uma chamada de vídeo`, "Clique para abrir o sistema e entrar.", "wm-video", true);
+    desk()?.alertaTelaInteira({ tipo: "video", de: nome(c.de) });
     piscar(`🎥 ${nome(c.de).split(" ")[0]} está chamando…`, 60000);
     somToque(); const t = setInterval(somToque, 2200), fim = setTimeout(() => clearInterval(t), 60000);
-    return () => { clearInterval(t); clearTimeout(fim); n?.close(); parar(); };
+    return () => { clearInterval(t); clearTimeout(fim); n?.close(); parar(); desk()?.fecharAlerta(); };
   }, [chaveConv]); // eslint-disable-line react-hooks/exhaustive-deps
 }
