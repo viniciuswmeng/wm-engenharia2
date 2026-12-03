@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import { supabase } from "../supabase.js";
 import { C, Card, Btn, TIPOS } from "../nucleo.jsx";
 import { CATS_ADMIN } from "./ModalHoras.jsx";
@@ -165,6 +165,8 @@ function Documento({ r, sel, titulo, usuario, filtroTxt }) {
 }
 
 // ── Página ──────────────────────────────────────────────────────────────────
+const DossieCliente = lazy(() => import("../relatorios/DossieCliente.jsx"));
+
 export function PaginaRelatorios({ projetos = [], usuarios = [], registros = [], tarefas = [], usuarioAtual, projetoInicial }) {
   const gestor = ["admin", "gestor"].includes(usuarioAtual?.perfil);
   const [modo, setModo] = useState(projetoInicial ? "projeto" : "geral");
@@ -215,6 +217,18 @@ export function PaginaRelatorios({ projetos = [], usuarios = [], registros = [],
     .sort((a, b) => String(b.codigo).localeCompare(String(a.codigo), "pt-BR", { numeric:true }));
   const fx = intervalo(periodo, ini, fim);
 
+  if (modo === "dossie" && gestor) return (
+    <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
+      <div style={{ display:"flex", alignItems:"center", gap:12, flexWrap:"wrap" }}>
+        <h1 style={{ margin:0, fontSize:30, fontWeight:800, color:"#0a2557", letterSpacing:-.5 }}>Relatórios</h1>
+        <button type="button" onClick={() => setModo("geral")} style={{ border:"1px solid #d9e2ee", background:"#fff", borderRadius:10, padding:"7px 12px", fontWeight:600, cursor:"pointer", color:"#0a2557" }}>← Voltar aos relatórios</button>
+      </div>
+      <Suspense fallback={<div style={{ color:C.sub }}>Carregando…</div>}>
+        <DossieCliente projetos={projetos} usuarios={usuarios} registros={registros} tarefas={tarefas} usuarioAtual={usuarioAtual} />
+      </Suspense>
+    </div>
+  );
+
   return (
     <div style={{ display:"flex", flexDirection:"column", gap:20 }}>
       <div className="wm-rel-nao-imprime" style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", gap:14, flexWrap:"wrap" }}>
@@ -233,6 +247,7 @@ export function PaginaRelatorios({ projetos = [], usuarios = [], registros = [],
         <aside className="wm-rel-nao-imprime" style={{ flex:"1 1 300px", maxWidth:380, display:"flex", flexDirection:"column", gap:14, position:"sticky", top:88 }}>
           <Card style={{ padding:"16px 18px" }}>
             <Abas valor={modo} onChange={setModo} style={{ width:"100%", marginBottom:14 }} itens={[{ id:"geral", label:"Geral", icone:"grafico" }, { id:"projeto", label:"Por projeto", icone:"pasta" }]} />
+            {gestor && <button type="button" onClick={() => setModo("dossie")} style={{ width:"100%", marginBottom:14, border:"1.5px dashed #9fb6d6", background:"#f5f8fd", color:"#0a2557", borderRadius:10, padding:"9px 10px", fontWeight:700, fontSize:13.5, cursor:"pointer" }}>📦 Dossiê final do cliente (PDF único)</button>}
             {modo === "projeto" && (
               <div style={{ marginBottom:14 }}>
                 <label style={rot} htmlFor="rel-bp">Projeto</label>
