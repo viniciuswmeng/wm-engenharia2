@@ -51,6 +51,17 @@ function criarJanela() {
   });
   janela.webContents.on("will-navigate", (e, url) => { if (!dentro(url)) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
 
+  // se a página travar, cair ou não carregar (sem internet ao ligar o PC), o app se recupera sozinho
+  let travouEm = 0, tentativas = 0;
+  janela.webContents.on("render-process-gone", () => { setTimeout(() => janela?.webContents.reload(), 1500); });
+  janela.webContents.on("unresponsive", () => { travouEm = Date.now(); setTimeout(() => { if (travouEm && Date.now() - travouEm >= 12000 && janela) janela.webContents.forcefullyCrashRenderer(); }, 12500); });
+  janela.webContents.on("responsive", () => { travouEm = 0; });
+  janela.webContents.on("did-fail-load", (e, codigo, desc, url, principal) => {
+    if (!principal || codigo === -3) return; // -3 = carregamento cancelado (normal)
+    tentativas++; setTimeout(() => janela?.loadURL(URL_SISTEMA), Math.min(60000, 3000 * tentativas));
+  });
+  janela.webContents.on("did-finish-load", () => { tentativas = 0; });
+
   // o sistema pisca o título quando chega chamada / "chamar atenção": pisca também na barra de tarefas
   janela.on("page-title-updated", () => { if (!janela.isFocused()) janela.flashFrame(true); });
   janela.on("focus", () => janela.flashFrame(false));

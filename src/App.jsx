@@ -947,6 +947,8 @@ export default function App(){
   const voz=useVozEscritorio(presenca, authStatus==="dentro" ? user : null);
   const tela=useTelaCompartilhada(presenca, authStatus==="dentro" ? user : null);
   useAlertasEscritorio({ presenca, voz, tela, usuarios });
+  // não atualizar o sistema sozinho no meio de uma chamada (ver src/atualizacao.js)
+  useEffect(()=>{ window.__wmEmChamada = !!(voz?.chamada || tela?.assistindo || tela?.minha || tela?.compartilhando); },[voz?.chamada, tela?.assistindo, tela?.minha, tela?.compartilhando]);
   // ART: na hora em que um projeto vira "concluído" (por qualquer caminho), confere se falta ART e avisa
   const concluidosRef = useRef(null);
   useEffect(()=>{
