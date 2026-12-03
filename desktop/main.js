@@ -109,6 +109,18 @@ a{display:inline-block;text-decoration:none;font-weight:700;font-size:17px;borde
   fimAlerta = setTimeout(fecharAlertas, tipo === "atencao" ? 20000 : 45000); // some sozinho se ninguém clicar
 }
 ipcMain.on("wm-alerta", (e, d) => { if (doSistema(e.senderFrame?.url || e.sender.getURL())) alertaTelaInteira(d || {}); });
+// notificações nativas pedidas pelo sistema: clicar abre a janela do WM
+const notifs = new Map();
+ipcMain.on("wm-notificar", (e, d) => {
+  if (!doSistema(e.senderFrame?.url || e.sender.getURL()) || !Notification.isSupported() || !d) return;
+  const id = Number(d.id) || 0;
+  const n = new Notification({ title: String(d.titulo || "WM Engenharia").slice(0, 120), body: String(d.corpo || "").slice(0, 300), icon: icone, silent: !!d.silencio, timeoutType: d.fixa ? "never" : "default" });
+  n.on("click", () => { notifs.delete(id); fecharAlertas(); mostrar(); if (!e.sender.isDestroyed()) e.sender.send("wm-notif-clique", id); });
+  n.on("close", () => notifs.delete(id));
+  notifs.set(id, n); if (notifs.size > 30) { const [k, v] = notifs.entries().next().value; v.close(); notifs.delete(k); }
+  n.show();
+});
+ipcMain.on("wm-notif-fechar", (e, id) => { const n = notifs.get(Number(id)); if (n) { n.close(); notifs.delete(Number(id)); } });
 ipcMain.on("wm-mostrar", e => { if (doSistema(e.senderFrame?.url || e.sender.getURL())) { fecharAlertas(); mostrar(); } });
 ipcMain.on("wm-alerta-fim", e => { if (doSistema(e.senderFrame?.url || e.sender.getURL())) fecharAlertas(); });
 

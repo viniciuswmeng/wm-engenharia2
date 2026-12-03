@@ -93,6 +93,7 @@ export function useVozEscritorio(presenca, user) {
         await p.setLocalDescription(await p.createAnswer());
         enviarSinal({ tipo: "voz", acao: "resposta", para: s.de, sdp: p.localDescription.toJSON() });
       } else if (s.acao === "resposta" && c?.com === s.de && pc.current && s.sdp?.type === "answer") {
+        if (pc.current.signalingState !== "have-local-offer") return; // resposta repetida (pessoa aberta em dois lugares)
         await pc.current.setRemoteDescription(s.sdp); await aplicarIce();
       } else if (s.acao === "ice" && c?.com === s.de && s.cand) {
         filaIce.current.push(s.cand);

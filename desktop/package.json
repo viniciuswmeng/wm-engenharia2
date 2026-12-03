@@ -1,7 +1,7 @@
 {
   "name": "wm-engenharia",
   "productName": "WM Engenharia",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Sistema WM Engenharia Integrada",
   "author": "WM Engenharia Integrada",
   "main": "main.js",

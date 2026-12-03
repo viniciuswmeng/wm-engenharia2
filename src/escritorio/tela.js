@@ -271,7 +271,10 @@ export function useTelaCompartilhada(presenca, user) {
         enviarSinal({ tipo: "tela", acao: "oferta", para: s.de, sdp: pc.localDescription.toJSON(), telaMid: telaTr.mid, camMid: e.t0.mid });
         e.mapaEnviado = ""; religarCams(); anunciar();
       } else if (s.acao === "resposta" && s.para === user?.id && tx.current.get(s.de) && s.sdp?.type === "answer") {
-        await tx.current.get(s.de).pc.setRemoteDescription(s.sdp);
+        // a mesma pessoa aberta em dois lugares (app + navegador) responde duas vezes: vale só a primeira
+        const pcx = tx.current.get(s.de).pc;
+        if (pcx.signalingState !== "have-local-offer") return;
+        await pcx.setRemoteDescription(s.sdp);
       } else if (s.acao === "sair" && s.para === user?.id) {
         tirarEspectador(s.de); religarMistura(); religarCams(); anunciar();
       } else if (s.acao === "mic" && s.para === user?.id && tx.current.has(s.de)) {
