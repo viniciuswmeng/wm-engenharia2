@@ -1,0 +1,44 @@
+{
+  "name": "wm-engenharia",
+  "productName": "WM Engenharia",
+  "version": "1.0.0",
+  "description": "Sistema WM Engenharia Integrada",
+  "author": "WM Engenharia Integrada",
+  "main": "main.js",
+  "scripts": {
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "br.com.wmengenhariaintegrada.sistema",
+    "productName": "WM Engenharia",
+    "copyright": "WM Engenharia Integrada",
+    "files": [
+      "main.js",
+      "preload.js",
+      "icone.png",
+      "icone.ico"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "icone.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "WM Engenharia",
+      "installerIcon": "icone.ico",
+      "uninstallerIcon": "icone.ico",
+      "artifactName": "WM-Engenharia-Instalador-${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
+    "pe-library": "^2.0.3",
+    "resedit": "^2.0.3"
+  }
+}
