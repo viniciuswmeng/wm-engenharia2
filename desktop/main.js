@@ -61,7 +61,7 @@ function criarJanela() {
     e.preventDefault(); janela.hide();
     if (!app.avisouBandeja && Notification.isSupported()) {
       app.avisouBandeja = true;
-      new Notification({ title: "O WM continua aberto", body: "Ele fica na bandeja (perto do relógio) para você receber chamadas e avisos. Para sair, clique com o botão direito no ícone → Sair.", icon }).show();
+      new Notification({ title: "O WM continua aberto", body: "Ele fica na bandeja (perto do relógio) para você receber chamadas e avisos. Para sair, clique com o botão direito no ícone → Sair.", icon: icone }).show();
     }
   });
   janela.on("closed", () => { janela = null; });
