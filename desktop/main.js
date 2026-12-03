@@ -109,6 +109,7 @@ a{display:inline-block;text-decoration:none;font-weight:700;font-size:17px;borde
   fimAlerta = setTimeout(fecharAlertas, tipo === "atencao" ? 20000 : 45000); // some sozinho se ninguém clicar
 }
 ipcMain.on("wm-alerta", (e, d) => { if (doSistema(e.senderFrame?.url || e.sender.getURL())) alertaTelaInteira(d || {}); });
+ipcMain.on("wm-mostrar", e => { if (doSistema(e.senderFrame?.url || e.sender.getURL())) { fecharAlertas(); mostrar(); } });
 ipcMain.on("wm-alerta-fim", e => { if (doSistema(e.senderFrame?.url || e.sender.getURL())) fecharAlertas(); });
 
 function criarBandeja() {

@@ -6,4 +6,5 @@ contextBridge.exposeInMainWorld("wmDesktop", {
   app: true,
   alertaTelaInteira: d => ipcRenderer.send("wm-alerta", { tipo: ["atencao", "voz", "video"].includes(d?.tipo) ? d.tipo : "atencao", de: txt(d?.de, 60) }),
   fecharAlerta: () => ipcRenderer.send("wm-alerta-fim"),
+  mostrar: () => ipcRenderer.send("wm-mostrar"), // clique numa notificação: traz a janela do WM para a frente
 });
