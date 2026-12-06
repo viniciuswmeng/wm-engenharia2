@@ -1,6 +1,7 @@
 // src/lembretes/hooks.js — dados da central, Web Push e avisos com o sistema aberto
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { gerarLembretes, lembretesDoUsuario } from "./regras.js";
+import { cabecalhoAuth } from "../supabase.js";
 
 const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
@@ -44,10 +45,17 @@ export function useCentral({ supabase, user, usuarios, projetos, registros }) {
     [projetos, usuarios, registros, tarefas, obras, briefings, tique]); // eslint-disable-line react-hooks/exhaustive-deps
   const meus = useMemo(() => lembretesDoUsuario(todos, uidUser, estado), [todos, uidUser, estado]);
 
+  const [semParticipantes, setSemParticipantes] = useState(false);
   const salvarTarefa = async t => {
     const row = { ...t, updated_at: new Date().toISOString() };
     setTarefas(ls => ls.some(x => x.id === t.id) ? ls.map(x => x.id === t.id ? row : x) : [...ls, row]);
-    const { error } = await supabase.from("tarefas").upsert(row);
+    let { error } = await supabase.from("tarefas").upsert(row);
+    // coluna participantes ainda não criada (supabase/tarefas_participantes.sql): grava só o responsável
+    if (error && /participantes/.test(error.message || "")) {
+      setSemParticipantes(true);
+      const { participantes, ...semP } = row; // eslint-disable-line no-unused-vars
+      ({ error } = await supabase.from("tarefas").upsert(semP));
+    }
     if (error) { console.error("Tarefa:", error); carregar(); return false; }
     return true;
   };
@@ -58,7 +66,7 @@ export function useCentral({ supabase, user, usuarios, projetos, registros }) {
     setEstado(es => [...es.filter(e => e.chave !== chave), { chave, ate }]);
     await supabase.from("lembretes_estado").upsert({ usuario_id: uidUser, chave, ate, updated_at: new Date().toISOString() });
   };
-  return { tarefas, meus, semTabela, salvarTarefa, excluirTarefa, concluir, ocultar, recarregar: carregar };
+  return { tarefas, meus, semTabela, semParticipantes, salvarTarefa, excluirTarefa, concluir, ocultar, recarregar: carregar };
 }
 
 const b64ToBytes = s => { const p = "=".repeat((4 - (s.length % 4)) % 4); const b = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, c => c.charCodeAt(0)); };
@@ -92,7 +100,7 @@ export function usePush({ supabase, user }) {
     let vivo = true;
     (async () => {
       let pk = "";
-      try { const r = await fetch("/api/push?acao=chave", { cache: "no-store" }); pk = String((await r.json()).publicKey || "").trim(); } catch { /* sem servidor */ }
+      try { const r = await fetch("/api/push?acao=chave", { cache: "no-store" }); pk = String((await r.json()).publicKey || "").replace(/[^A-Za-z0-9_-]/g, ""); } catch { /* sem servidor */ }
       if (!vivo) return;
       setChave(pk);
       if (!pk) { setEstado("sem-chave"); return; }
@@ -138,7 +146,7 @@ export function usePush({ supabase, user }) {
   };
   const testar = async () => {
     try {
-      const r = await fetch("/api/push?acao=teste", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usuarioId: user.id }) });
+      const r = await fetch("/api/push?acao=teste", { method: "POST", headers: { "Content-Type": "application/json", ...(await cabecalhoAuth()) }, body: JSON.stringify({ usuarioId: user.id }) });
       const j = await r.json().catch(() => ({}));
       if (r.ok) return "Teste enviado — deve aparecer no canto da tela";
       return j.erro || j.error || (r.status === 404 ? "nenhum computador ativo encontrado para você" : `erro ${r.status}`);
