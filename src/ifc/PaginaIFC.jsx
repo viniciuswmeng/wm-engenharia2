@@ -57,13 +57,14 @@ function CaixaLink({ modelo, projeto, onAlterar }) {
         <span style={{ fontSize: 12.5, fontWeight: 600, color: modelo.linkAtivo ? "#166534" : "#9f1239", flex: 1 }}>{modelo.linkAtivo ? "Link ativo: o cliente pode abrir" : "Link desativado"}</span>
         <button disabled={ocupado} onClick={() => exec({ linkAtivo: !modelo.linkAtivo })} style={btn("link", { padding: "2px 4px", fontSize: 12.5 })}>{modelo.linkAtivo ? "Desativar" : "Ativar"}</button>
       </div>
+      <div style={{ fontSize: 12.5, fontWeight: 600, color: K.tx, marginBottom: 5 }}>Como o cliente vê o link</div>
       <div role="radiogroup" aria-label="Como o link abre para o cliente" style={{ display: "flex", gap: 6, marginBottom: 8 }}>
-        {[["padrao", "Padrão (técnico)"], ["animada", "Apresentação animada"]].map(([k, r]) => { const on = (k === "animada") === animada; return (
+        {[["padrao", "Padrão"], ["animada", "Animada"]].map(([k, r]) => { const on = (k === "animada") === animada; return (
           <button key={k} type="button" role="radio" aria-checked={on} disabled={ocupado}
             onClick={() => { if (!on) exec({ apresentacao: { ...(modelo.apresentacao || {}), modo: k } }); }}
-            style={btn(on ? "pri" : "sec", { flex: 1, padding: "7px 8px", fontSize: 12.5 })}>{r}</button>); })}
+            style={btn(on ? "pri" : "sec", { flex: 1, minWidth: 0, padding: "7px 8px", fontSize: 13 })}>{r}</button>); })}
       </div>
-      {animada && <button type="button" onClick={() => setConfigurando(true)} style={btn("sec", { width: "100%", padding: "8px 10px", fontSize: 13, marginBottom: 8 })}>🎬 Configurar apresentação (título, vistas, etiquetas)</button>}
+      {animada && <button type="button" onClick={() => setConfigurando(true)} style={btn("sec", { width: "100%", padding: "8px 10px", fontSize: 13, marginBottom: 8, whiteSpace: "normal" })}>🎬 Configurar apresentação</button>}
       {configurando && <ModalApresentacao modelo={modelo} projeto={projeto} onAlterar={onAlterar} onFechar={() => setConfigurando(false)} />}
       <input readOnly value={url} onFocus={e => e.target.select()} aria-label="Link para o cliente" style={{ ...inp, fontSize: 12, color: K.azul, background: K.fundo, fontFamily: "ui-monospace, Consolas, monospace" }} />
       <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
@@ -117,7 +118,7 @@ function CaixaConjunto({ modelos, projeto, onQr }) {
   );
 }
 
-function FormSalvar({ item, projetos, usuarioAtual, onSalvo, onConfigurar }) {
+export function FormSalvar({ item, projetos, usuarioAtual, onSalvo, onConfigurar }) {
   const [modo, setModo] = useState("padrao");
   const [f, setF] = useState({ projetoId: "", nome: item.nome.replace(/\.ifc$/i, ""), disciplina: "Estrutural", versao: "R00", observacao: "", fase: /final/i.test(item.nome) ? "final" : "preliminar" });
   const [salvando, setSalvando] = useState(false);
@@ -138,7 +139,7 @@ function FormSalvar({ item, projetos, usuarioAtual, onSalvo, onConfigurar }) {
     } catch (e) { setErro(e.message); } finally { setSalvando(false); }
   }
   return (
-    <div style={{ display: "grid", gap: 10 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 10, minWidth: 0 }}>
       <div><label style={lbl}>Projeto</label>
         <select value={f.projetoId} onChange={e => s("projetoId", e.target.value)} style={{ ...inp, cursor: "pointer" }}>
           <option value="">Selecione…</option>
@@ -146,7 +147,7 @@ function FormSalvar({ item, projetos, usuarioAtual, onSalvo, onConfigurar }) {
         </select>
       </div>
       <div><label style={lbl}>Nome do modelo</label><input value={f.nome} onChange={e => s("nome", e.target.value)} style={inp} /></div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 90px", gap: 8 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 84px", gap: 8 }}>
         <div><label style={lbl}>Disciplina</label>
           <select value={f.disciplina} onChange={e => s("disciplina", e.target.value)} style={{ ...inp, cursor: "pointer" }}>{DISCIPLINAS_MODELO.map(d => <option key={d}>{d}</option>)}</select>
         </div>
@@ -155,20 +156,20 @@ function FormSalvar({ item, projetos, usuarioAtual, onSalvo, onConfigurar }) {
       <div><label style={lbl}>Conjunto</label>
         <div style={{ display: "flex", gap: 6 }}>
           {FASES.map(x => <button key={x.id} type="button" onClick={() => s("fase", x.id)} aria-pressed={f.fase === x.id}
-            style={btn(f.fase === x.id ? "pri" : "sec", { flex: 1, padding: "7px 10px", fontSize: 13, ...(f.fase === x.id && x.id === "final" ? { background: K.verde, borderColor: K.verde } : {}) })}>{x.rot}</button>)}
+            style={btn(f.fase === x.id ? "pri" : "sec", { flex: 1, minWidth: 0, padding: "7px 10px", fontSize: 13, ...(f.fase === x.id && x.id === "final" ? { background: K.verde, borderColor: K.verde } : {}) })}>{x.rot}</button>)}
         </div>
       </div>
       <div><label style={lbl}>Observação <span style={{ color: K.sub, fontWeight: 400 }}>(opcional)</span></label><input value={f.observacao} onChange={e => s("observacao", e.target.value)} placeholder="Ex.: revisão após compatibilização" style={inp} /></div>
       <div><label style={lbl}>Como o cliente vai ver o link</label>
         <div role="radiogroup" aria-label="Como o cliente vai ver o link" style={{ display: "flex", gap: 6 }}>
-          {[["padrao", "Padrão (técnico)"], ["animada", "Apresentação animada"]].map(([k, r]) => (
-            <button key={k} type="button" role="radio" aria-checked={modo === k} onClick={() => setModo(k)} style={btn(modo === k ? "pri" : "sec", { flex: 1, padding: "7px 8px", fontSize: 12.5 })}>{r}</button>))}
+          {[["padrao", "Padrão"], ["animada", "Animada"]].map(([k, r]) => (
+            <button key={k} type="button" role="radio" aria-checked={modo === k} onClick={() => setModo(k)} style={btn(modo === k ? "pri" : "sec", { flex: 1, minWidth: 0, padding: "7px 8px", fontSize: 13 })}>{r}</button>))}
         </div>
-        <div style={{ fontSize: 11.5, color: K.sub, marginTop: 4 }}>{modo === "animada" ? "Depois de salvar, abre a configuração: título, vistas, etiquetas e camadas." : "Abre no visualizador técnico (propriedades, isolar, medidas)."}</div>
+        <div style={{ fontSize: 11.5, color: K.sub, marginTop: 4 }}>{modo === "animada" ? "Apresentação com vistas animadas. Depois de salvar, abre a configuração (título, vistas, etiquetas)." : "Visualizador técnico: propriedades, isolar e medidas."}</div>
       </div>
       {erro && <div role="alert" style={{ fontSize: 12.5, color: "#be123c", background: "#fff1f2", border: "1px solid #fecdd3", borderRadius: 9, padding: "8px 10px" }}>{erro}</div>}
-      <button onClick={salvar} disabled={salvando} style={btn("pri", { opacity: salvando ? 0.7 : 1 })}>
-        <Icone nome="salvar" tam={16} />{salvando ? "Enviando…" : modo === "animada" ? "Salvar, gerar link e configurar a apresentação" : "Salvar no projeto e gerar link"}
+      <button onClick={salvar} disabled={salvando} style={btn("pri", { opacity: salvando ? 0.7 : 1, whiteSpace: "normal", textAlign: "center", lineHeight: 1.3, minWidth: 0 })}>
+        <Icone nome="salvar" tam={16} />{salvando ? "Enviando…" : modo === "animada" ? "Salvar e configurar a apresentação" : "Salvar no projeto e gerar link"}
       </button>
       <p style={{ margin: 0, fontSize: 11.5, color: K.sub }}>O arquivo fica guardado no sistema (até {LIMITE_MB} MB) e o cliente abre pelo link, sem precisar de login.</p>
     </div>
