@@ -117,7 +117,8 @@ function CaixaConjunto({ modelos, projeto, onQr }) {
   );
 }
 
-function FormSalvar({ item, projetos, usuarioAtual, onSalvo }) {
+function FormSalvar({ item, projetos, usuarioAtual, onSalvo, onConfigurar }) {
+  const [modo, setModo] = useState("padrao");
   const [f, setF] = useState({ projetoId: "", nome: item.nome.replace(/\.ifc$/i, ""), disciplina: "Estrutural", versao: "R00", observacao: "", fase: /final/i.test(item.nome) ? "final" : "preliminar" });
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
@@ -126,7 +127,13 @@ function FormSalvar({ item, projetos, usuarioAtual, onSalvo }) {
     if (!f.projetoId) { setErro("Escolha o projeto."); return; }
     setSalvando(true); setErro("");
     try {
-      const salvo = await modelosIfc.salvar({ arquivo: item.arquivo, ...f, criadoPor: usuarioAtual?.nome });
+      let salvo = await modelosIfc.salvar({ arquivo: item.arquivo, ...f, criadoPor: usuarioAtual?.nome });
+      if (modo === "animada") {
+        const proj = projetos.find(p => p.id === f.projetoId);
+        try { salvo = await modelosIfc.atualizar(salvo.id, { apresentacao: { modo: "animada", titulo: proj?.cliente || f.nome } }); }
+        catch (e) { onSalvo(item.vizId, salvo); window.alert("O modelo foi salvo, mas a apresentação animada não: " + e.message); return; }
+        onSalvo(item.vizId, salvo); onConfigurar?.(salvo); return;
+      }
       onSalvo(item.vizId, salvo);
     } catch (e) { setErro(e.message); } finally { setSalvando(false); }
   }
@@ -152,9 +159,16 @@ function FormSalvar({ item, projetos, usuarioAtual, onSalvo }) {
         </div>
       </div>
       <div><label style={lbl}>Observação <span style={{ color: K.sub, fontWeight: 400 }}>(opcional)</span></label><input value={f.observacao} onChange={e => s("observacao", e.target.value)} placeholder="Ex.: revisão após compatibilização" style={inp} /></div>
+      <div><label style={lbl}>Como o cliente vai ver o link</label>
+        <div role="radiogroup" aria-label="Como o cliente vai ver o link" style={{ display: "flex", gap: 6 }}>
+          {[["padrao", "Padrão (técnico)"], ["animada", "Apresentação animada"]].map(([k, r]) => (
+            <button key={k} type="button" role="radio" aria-checked={modo === k} onClick={() => setModo(k)} style={btn(modo === k ? "pri" : "sec", { flex: 1, padding: "7px 8px", fontSize: 12.5 })}>{r}</button>))}
+        </div>
+        <div style={{ fontSize: 11.5, color: K.sub, marginTop: 4 }}>{modo === "animada" ? "Depois de salvar, abre a configuração: título, vistas, etiquetas e camadas." : "Abre no visualizador técnico (propriedades, isolar, medidas)."}</div>
+      </div>
       {erro && <div role="alert" style={{ fontSize: 12.5, color: "#be123c", background: "#fff1f2", border: "1px solid #fecdd3", borderRadius: 9, padding: "8px 10px" }}>{erro}</div>}
       <button onClick={salvar} disabled={salvando} style={btn("pri", { opacity: salvando ? 0.7 : 1 })}>
-        <Icone nome="salvar" tam={16} />{salvando ? "Enviando…" : "Salvar no projeto e gerar link"}
+        <Icone nome="salvar" tam={16} />{salvando ? "Enviando…" : modo === "animada" ? "Salvar, gerar link e configurar a apresentação" : "Salvar no projeto e gerar link"}
       </button>
       <p style={{ margin: 0, fontSize: 11.5, color: K.sub }}>O arquivo fica guardado no sistema (até {LIMITE_MB} MB) e o cliente abre pelo link, sem precisar de login.</p>
     </div>
@@ -271,7 +285,7 @@ export function PaginaIFC({ projetos = [], usuarioAtual }) {
             </div>
             {item.salvo
               ? <CaixaLink modelo={item.salvo} projeto={projPorId[item.salvo.projetoId]} onAlterar={alterar} />
-              : <FormSalvar item={item} projetos={projetos} usuarioAtual={usuarioAtual}
+              : <FormSalvar item={item} projetos={projetos} usuarioAtual={usuarioAtual} onConfigurar={m => setConfigApres(m)}
                   onSalvo={(vizId, salvo) => { setCarregados(c => c.map(x => (x.vizId === vizId ? { ...x, salvo } : x))); setSalvos(l => [salvo, ...l]); avisar("Modelo salvo no projeto. O link do cliente está pronto."); }} />}
           </div>
         ))}
