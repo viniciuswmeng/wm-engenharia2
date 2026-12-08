@@ -11,7 +11,7 @@ const paraFront = r => ({
   id: r.id, projetoId: r.projeto_id || "", nome: r.nome || r.arquivo || "Modelo", arquivo: r.arquivo || "", path: r.path_storage,
   tamanhoKb: r.tamanho_kb || 0, disciplina: r.disciplina || "", versao: r.versao || "", observacao: r.observacao || "",
   token: r.token || "", linkAtivo: r.link_ativo !== false, criadoPor: r.criado_por || "", criadoEm: r.created_at || "",
-  fase: faseDe(r),
+  fase: faseDe(r), apresentacao: r.apresentacao || null,
 });
 // Conjunto do modelo: "preliminar" ou "final" (modelos antigos: pelo nome)
 export function faseDe(r) {
@@ -69,8 +69,10 @@ export const modelosIfc = {
     if ("linkAtivo" in campos) m.link_ativo = !!campos.linkAtivo;
     if ("fase" in campos) m.fase = campos.fase === "final" ? "final" : "preliminar";
     if (campos.novoToken) m.token = novoToken();
+    if ("apresentacao" in campos) m.apresentacao = campos.apresentacao;
     m.updated_at = new Date().toISOString();
     const { data, error } = await supabase.from("modelos_ifc").update(m).eq("id", id).select();
+    if (error && /apresentacao/i.test(error.message || "")) throw new Error("Para usar a apresentação animada, rode no Supabase o arquivo supabase/modelos_ifc_apresentacao.sql.");
     if (error && semColunaFase(error)) throw new Error("Para separar os modelos em preliminar e final, rode no Supabase o arquivo supabase/portal_disciplinas_ifc.sql.");
     if (error) throw erroAmigavel(error, "a alteração do modelo");
     if (!data?.length) throw new Error("O Supabase não confirmou a alteração. Rode o arquivo supabase/modelos_ifc_comparativos.sql.");

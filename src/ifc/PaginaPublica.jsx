@@ -1,6 +1,7 @@
 // Página pública do modelo 3D (link enviado ao cliente)
 import { useEffect, useRef, useState } from "react";
 import Visualizador3D from "./Visualizador3D.jsx";
+import Apresentacao3D from "./Apresentacao3D.jsx";
 
 const K = { mar: "#0a2557", azul: "#1565d8", sub: "#6b7a90" };
 
@@ -17,6 +18,8 @@ export default function PaginaPublica() {
   const [erro, setErro] = useState("");
   const [baixando, setBaixando] = useState(true);
   const [estreita] = useState(() => window.innerWidth < 900);
+  const [tecnico] = useState(() => new URLSearchParams(window.location.search).get("modo") === "tecnico");
+  const [meta, setMeta] = useState(null); // dados do link quando ele abre na apresentação animada
 
   useEffect(() => {
     let vivo = true;
@@ -30,6 +33,7 @@ export default function PaginaPublica() {
         if (!vivo) return;
         setDados(d);
         const lista = d.modelos?.length ? d.modelos : [d];
+        if (!tecnico && lista[0]?.apresentacao?.modo === "animada") { setMeta({ d, lista }); setBaixando(false); return; }
         document.title = `${lista.length > 1 ? `Modelos sobrepostos (${lista.length})` : d.nome} — Modelo 3D · WM Engenharia`;
         viz.current?.limpar();
         // Baixa e carrega um por um (sobrepostos na mesma cena)
@@ -46,13 +50,32 @@ export default function PaginaPublica() {
       finally { if (vivo) setBaixando(false); }
     })();
     return () => { vivo = false; };
-  }, [token]);
+  }, [token, tecnico]);
 
   const trocar = t => { window.history.replaceState(null, "", `/modelo/${t}`); setToken(t); };
   const p = dados?.projeto;
   const lista = dados?.modelos?.length ? dados.modelos : dados ? [dados] : [];
   const varios = lista.length > 1;
   const todosTokens = [...lista.map(x => x.token), ...(dados?.outros || []).map(x => x.token)].filter(Boolean).slice(0, 10);
+
+  if (meta && !erro) {
+    const ap = meta.lista[0].apresentacao, pj = meta.d.projeto;
+    const cfg = { ...ap, titulo: ap.titulo || pj?.cliente || meta.lista[0].nome, subtitulo: ap.subtitulo || [pj?.codigo, pj?.tipo].filter(Boolean).join(" · ") };
+    return (
+      <div style={{ position: "fixed", inset: 0 }}>
+        <Apresentacao3D config={cfg} linkTecnico={`${window.location.pathname}?modo=tecnico`}
+          cabecalho={<img src="/Logo_Escuro.png" alt="WM Engenharia" style={{ height: 26, objectFit: "contain", marginBottom: 10 }} />}
+          carregar={async (z, aviso) => {
+            for (let i = 0; i < meta.lista.length; i++) {
+              const md = meta.lista[i];
+              aviso(meta.lista.length > 1 ? `Baixando ${md.nome} (${i + 1} de ${meta.lista.length})…` : `Baixando o modelo…`);
+              const arq = await fetch(md.url); if (!arq.ok) throw new Error(`O arquivo "${md.nome}" não está disponível.`);
+              aviso("Montando o modelo 3D…");
+              await z.carregar(await arq.arrayBuffer(), { id: `publico_${i}`, nome: md.nome });
+            }
+          }} />
+      </div>);
+  }
 
   return (
     <div style={{ minHeight: "100dvh", display: "flex", flexDirection: "column", background: "#f3f6fb" }}>

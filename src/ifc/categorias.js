@@ -72,6 +72,8 @@ const MAPA = {
   IFCUNITARYEQUIPMENT: ["Equipamentos", "climatizacao", 0x6d28d9],
 
   IFCBUILDINGELEMENTPROXY: ["Outros elementos", "outros", 0xa3aab5],
+  IFCSITE:                 ["Terreno", "outros", 0x7a9a4f],
+  IFCGEOGRAPHICELEMENT:    ["Terreno", "outros", 0x7a9a4f],
 };
 
 const NOMES_TIPO = { IFCOPENINGELEMENT: null, IFCANNOTATION: null, IFCGRID: null, IFCVIRTUALELEMENT: null };

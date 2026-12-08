@@ -1,11 +1,12 @@
 // Aba "Visualizador IFC": abrir modelos, conferir, vincular ao projeto e gerar link para o cliente
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Icone from "../ui/Icone.jsx";
 import { Abas } from "../ui/ds.jsx";
 import Visualizador3D from "./Visualizador3D.jsx";
 import { modelosIfc, LIMITE_MB, FASES } from "./dados.js";
 import { DISCIPLINAS_MODELO } from "./categorias.js";
 import { ModalQRCode } from "./QRCodeModelo.jsx";
+const Apresentacao3D = lazy(() => import("./Apresentacao3D.jsx"));
 
 const K = { mar: "#0a2557", azul: "#1565d8", tx: "#0f1f3d", sub: "#6b7a90", borda: "#e6ecf4", fundo: "#f3f6fb", verde: "#16a34a" };
 const inp = { width: "100%", boxSizing: "border-box", border: `1px solid ${K.borda}`, borderRadius: 10, padding: "9px 11px", fontSize: 13.5, fontFamily: "inherit", color: K.tx, background: "#fff", outline: "none" };
@@ -26,8 +27,25 @@ async function copiar(txt) {
   catch { const t = document.createElement("textarea"); t.value = txt; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); return true; }
 }
 
+// Configuração da apresentação animada (tela cheia, com o modelo carregado)
+function ModalApresentacao({ modelo, projeto, onAlterar, onFechar }) {
+  const cfg = { ...(modelo.apresentacao || {}), modo: "animada" };
+  if (!cfg.titulo) cfg.titulo = projeto?.cliente || modelo.nome;
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Configurar apresentação animada" style={{ position: "fixed", inset: 0, zIndex: 3000, background: "#0b1a33" }}>
+      <Suspense fallback={<div style={{ color: "#fff", padding: 30 }}>Carregando…</div>}>
+        <Apresentacao3D editavel config={cfg} onFechar={onFechar}
+          onSalvar={async c => { await onAlterar(modelo, { apresentacao: { ...c, modo: "animada" } }); }}
+          carregar={async (z, aviso) => { aviso("Baixando o modelo…"); const buf = await modelosIfc.baixar(modelo); aviso("Montando o modelo 3D…"); await z.carregar(buf, { id: "cfg", nome: modelo.nome }); }} />
+      </Suspense>
+    </div>
+  );
+}
+
 function CaixaLink({ modelo, projeto, onAlterar }) {
   const [copiado, setCopiado] = useState(false);
+  const [configurando, setConfigurando] = useState(false);
+  const animada = modelo.apresentacao?.modo === "animada";
   const [qr, setQr] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const url = modelosIfc.linkCliente(modelo.token);
@@ -39,6 +57,14 @@ function CaixaLink({ modelo, projeto, onAlterar }) {
         <span style={{ fontSize: 12.5, fontWeight: 600, color: modelo.linkAtivo ? "#166534" : "#9f1239", flex: 1 }}>{modelo.linkAtivo ? "Link ativo: o cliente pode abrir" : "Link desativado"}</span>
         <button disabled={ocupado} onClick={() => exec({ linkAtivo: !modelo.linkAtivo })} style={btn("link", { padding: "2px 4px", fontSize: 12.5 })}>{modelo.linkAtivo ? "Desativar" : "Ativar"}</button>
       </div>
+      <div role="radiogroup" aria-label="Como o link abre para o cliente" style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+        {[["padrao", "Padrão (técnico)"], ["animada", "Apresentação animada"]].map(([k, r]) => { const on = (k === "animada") === animada; return (
+          <button key={k} type="button" role="radio" aria-checked={on} disabled={ocupado}
+            onClick={() => { if (!on) exec({ apresentacao: { ...(modelo.apresentacao || {}), modo: k } }); }}
+            style={btn(on ? "pri" : "sec", { flex: 1, padding: "7px 8px", fontSize: 12.5 })}>{r}</button>); })}
+      </div>
+      {animada && <button type="button" onClick={() => setConfigurando(true)} style={btn("sec", { width: "100%", padding: "8px 10px", fontSize: 13, marginBottom: 8 })}>🎬 Configurar apresentação (título, vistas, etiquetas)</button>}
+      {configurando && <ModalApresentacao modelo={modelo} projeto={projeto} onAlterar={onAlterar} onFechar={() => setConfigurando(false)} />}
       <input readOnly value={url} onFocus={e => e.target.select()} aria-label="Link para o cliente" style={{ ...inp, fontSize: 12, color: K.azul, background: K.fundo, fontFamily: "ui-monospace, Consolas, monospace" }} />
       <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
         <button onClick={async () => { await copiar(url); setCopiado(true); setTimeout(() => setCopiado(false), 1800); }} style={btn("pri", { flex: 1, padding: "8px 10px", fontSize: 13 })}>

@@ -41,8 +41,22 @@ async function urlArquivo(path) {
   return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${caminho}`;
 }
 
+// Apresentação animada: só os campos conhecidos, com tamanho limitado (o resto do JSON não sai para o público)
+const txt = (v, n) => String(v == null ? '' : v).slice(0, n);
+const num3 = a => Array.isArray(a) && a.length === 3 && a.every(x => Number.isFinite(Number(x))) ? a.map(Number) : null;
+function apresentacaoPublica(a) {
+  if (!a || typeof a !== 'object' || a.modo !== 'animada') return null;
+  return {
+    modo: 'animada', titulo: txt(a.titulo, 80), subtitulo: txt(a.subtitulo, 160), nota: txt(a.nota, 800),
+    vistas: (Array.isArray(a.vistas) ? a.vistas : []).slice(0, 12).map(v => ({ id: txt(v.id, 20), nome: txt(v.nome, 40), pos: num3(v.pos), alvo: num3(v.alvo) })).filter(v => v.pos && v.alvo),
+    etiquetas: (Array.isArray(a.etiquetas) ? a.etiquetas : []).slice(0, 20).map(t => ({ id: txt(t.id, 20), texto: txt(t.texto, 40), p: num3(t.p) })).filter(t => t.p),
+    ocultas: (Array.isArray(a.ocultas) ? a.ocultas : []).slice(0, 60).map(c => txt(c, 40)),
+    transparencia: Object.fromEntries(Object.entries(a.transparencia && typeof a.transparencia === 'object' ? a.transparencia : {}).slice(0, 60).map(([k, v]) => [txt(k, 40), Math.max(0, Math.min(0.95, Number(v) || 0))])),
+  };
+}
 const publico = async m => ({ nome: m.nome, disciplina: m.disciplina || '', versao: m.versao || '', observacao: m.observacao || '',
-  arquivo: m.arquivo || '', tamanhoKb: m.tamanho_kb || 0, criadoEm: m.created_at, token: m.token, url: await urlArquivo(m.path_storage) });
+  arquivo: m.arquivo || '', tamanhoKb: m.tamanho_kb || 0, criadoEm: m.created_at, token: m.token, url: await urlArquivo(m.path_storage),
+  apresentacao: apresentacaoPublica(m.apresentacao) });
 
 // /modelo/<token> abre um modelo; /modelo/<tokenA>-<tokenB>-... abre os modelos sobrepostos
 export default async function handler(req) {

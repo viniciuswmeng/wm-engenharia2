@@ -67,8 +67,18 @@ const valor = v => {
 };
 
 const CORES_MODELO = [0x1565d8, 0xf59e0b, 0x16a34a, 0xe11d48, 0x7c3aed, 0x0891b2];
+// Apresentação animada: cores de maquete (concreto, terreno, água) por categoria
+export const PALETA_APRES = {
+  "Pilares": 0xbfb7aa, "Vigas": 0xcfc8bc, "Lajes": 0xdcd6cc, "Fundações": 0xa4977f, "Estacas": 0x8f8270, "Escadas": 0xd2cabd, "Rampas": 0xd2cabd,
+  "Barras": 0x8e2a22, "Chapas": 0x8e2a22, "Conectores": 0x5b2a22, "Armaduras": 0xa03b2f,
+  "Paredes": 0xeeebe4, "Fachadas": 0x9cc7e0, "Portas": 0x7a4f2c, "Janelas": 0x9cc7e0, "Cobertura": 0xb9614a, "Revestimentos": 0xe2ddd3,
+  "Guarda-corpos": 0x59606a, "Mobiliário": 0xc8a27a, "Ambientes": 0x9fd3f5, "Terreno": 0x7a9a4f,
+  "Tubulações": 0x2f8fd0, "Conexões": 0x1d6fa5, "Louças e metais": 0xf4f6f8, "Reservatórios": 0x5aa9d6, "Registros": 0x2e8b57,
+  "Eletrodutos": 0xe0a030, "Cabos": 0xb45309, "Iluminação": 0xfde68a, "Tomadas": 0xea580c, "Quadros": 0x6b4a2b,
+};
 const COR_SELECAO = 0x22c55e;
 
+const DIRS_VISTA = { iso: [1, 0.8, 1], topo: [0, 1, 0.0001], frente: [0, 0.15, 1], direita: [1, 0.15, 0], fundos: [0, 0.15, -1], esquerda: [-1, 0.15, 0], baixo: [-0.9, -0.55, 0.9], iso2: [-1, 0.8, -1] };
 export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -96,7 +106,9 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
 
   const modelos = new Map();      // id → { mid, grupo, meshes, info, cor }
   const materiais = new Map();
-  const estado = { wire: false, raiox: false, modoCor: "ifc", corte: null, filtros: { cat: new Set(), pav: new Set(), mod: new Set() } };
+  const estado = { wire: false, raiox: false, modoCor: "ifc", corte: null, filtros: { cat: new Set(), pav: new Set(), mod: new Set() }, alphaCat: new Map() };
+  // apresentação animada: transição de câmera, giro automático, animação de construção, pontos clicados e etiquetas
+  let tween = null, giro = false, montagem = null, pegarPonto = null, chao = null; const aoRender = new Set();
   const plano = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
   let selecionado = null;
   let origem = null;
@@ -126,11 +138,12 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
     const u = mesh.userData;
     if (estado.modoCor === "modelo") return modelos.get(u.modeloId)?.cor ?? u.corCat;
     if (estado.modoCor === "categoria") return u.corCat;
+    if (estado.modoCor === "apresentacao") return PALETA_APRES[u.categoria] ?? u.corIfc ?? u.corCat;
     return u.corIfc ?? u.corCat;
   }
   function pintar(mesh) {
     const u = mesh.userData;
-    u.matBase = material(corDoMesh(mesh), u.alpha);
+    u.matBase = material(corDoMesh(mesh), estado.alphaCat.has(u.categoria) ? estado.alphaCat.get(u.categoria) : u.alpha);
     if (mesh !== selecionado) mesh.material = u.matBase;
   }
 
@@ -141,8 +154,23 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
     raf = requestAnimationFrame(loop);
     const dt = Math.min((t - tAnt) / 1000, 0.1); tAnt = t;
     if (fps.ativo) { moverFPS(dt); sujo = true; }
-    else if (controls.update()) sujo = true;
-    if (sujo) { renderer.render(scene, camera); sujo = false; }
+    else {
+      if (tween) {
+        const k = Math.min(1, (t - tween.t0) / tween.ms), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+        camera.position.lerpVectors(tween.p0, tween.p1, e); controls.target.lerpVectors(tween.a0, tween.a1, e);
+        if (k >= 1) { const fim = tween.fim; tween = null; fim?.(); }
+        sujo = true;
+      }
+      if (montagem) {
+        const k = Math.min(1, (t - montagem.t0) / montagem.ms);
+        const b = montagem.box; plano.constant = b.min.y - 0.05 + (b.max.y - b.min.y + 0.1) * (k * k * (3 - 2 * k));
+        renderer.clippingPlanes = [plano];
+        if (k >= 1) { const fim = montagem.fim; montagem = null; renderer.clippingPlanes = estado.corte != null ? [plano] : []; if (estado.corte != null) { const bb = caixaTotal(); plano.constant = bb.min.y + (bb.max.y - bb.min.y) * estado.corte; } fim?.(); }
+        sujo = true;
+      }
+      if (controls.update() || giro) sujo = true;
+    }
+    if (sujo) { renderer.render(scene, camera); sujo = false; aoRender.forEach(f => { try { f(); } catch { /* ok */ } }); }
   }
   raf = requestAnimationFrame(loop);
 
@@ -165,6 +193,7 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
     ray.setFromCamera(ptr, camera);
     const alvos = []; modelos.forEach(m => { if (m.grupo.visible) m.meshes.forEach(x => { if (x.visible) alvos.push(x); }); });
     const hit = ray.intersectObjects(alvos, false).find(h => !estado.corte || plano.distanceToPoint(h.point) >= 0);
+    if (pegarPonto) { const f = pegarPonto; pegarPonto = null; renderer.domElement.style.cursor = ""; f(hit ? [hit.point.x, hit.point.y, hit.point.z] : null); return; }
     selecionar(hit ? hit.object : null);
   };
   renderer.domElement.addEventListener("pointerdown", onDown);
@@ -247,19 +276,29 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
   }
   function caixaTotal() { const b = new THREE.Box3(); modelos.forEach(m => b.expandByObject(m.grupo)); return b; }
 
-  function enquadrar(vista = "iso") {
-    const box = caixaVisivel(); if (box.isEmpty()) return;
+  function calcVista(vista = "iso") {
+    const box = caixaVisivel(); if (box.isEmpty()) return null;
     const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
     const r = Math.max(sz.length() / 2, 0.5);
     const vfov = (camera.fov * Math.PI) / 180, hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
     const dist = (r / Math.sin(Math.min(vfov, hfov) / 2)) * 1.05;
-    const dirs = { iso: [1, 0.8, 1], topo: [0, 1, 0.0001], frente: [0, 0.15, 1], direita: [1, 0.15, 0], fundos: [0, 0.15, -1], esquerda: [-1, 0.15, 0] };
+    const dirs = DIRS_VISTA;
     const d = new THREE.Vector3(...(dirs[vista] || dirs.iso)).normalize();
+    return { pos: c.clone().addScaledVector(d, dist), alvo: c, r };
+  }
+  function enquadrar(vista = "iso", { animar = false } = {}) {
+    const v = calcVista(vista); if (!v) return;
     if (fps.ativo) setCaminhar(false);
-    controls.target.copy(c);
-    camera.position.copy(c).addScaledVector(d, dist);
-    camera.near = Math.max(0.02, r / 2000); camera.far = r * 50; camera.updateProjectionMatrix();
+    camera.near = Math.max(0.02, v.r / 2000); camera.far = v.r * 50; camera.updateProjectionMatrix();
+    if (animar) { animarCamera(v.pos, v.alvo); return; }
+    tween = null; controls.target.copy(v.alvo); camera.position.copy(v.pos);
     controls.update(); marcar();
+  }
+  function animarCamera(pos, alvo, ms = 1100, fim) {
+    const reduz = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const p1 = new THREE.Vector3(...(pos.isVector3 ? pos.toArray() : pos)), a1 = new THREE.Vector3(...(alvo.isVector3 ? alvo.toArray() : alvo));
+    if (reduz) { camera.position.copy(p1); controls.target.copy(a1); controls.update(); marcar(); fim?.(); return; }
+    tween = { p0: camera.position.clone(), a0: controls.target.clone(), p1, a1, t0: performance.now(), ms, fim }; marcar();
   }
 
   function aplicarFiltros() {
@@ -461,6 +500,42 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
       renderer.clippingPlanes = [plano]; marcar();
     },
     setCaminhar, caminhando: () => fps.ativo,
+    // ── apresentação animada ──
+    animarCamera, vistaCalculada: v => { const x = calcVista(v); return x ? { pos: x.pos.toArray(), alvo: x.alvo.toArray() } : null; },
+    cameraAtual: () => ({ pos: camera.position.toArray().map(n => Math.round(n * 1000) / 1000), alvo: controls.target.toArray().map(n => Math.round(n * 1000) / 1000) }),
+    setGirar(on) { giro = !!on; controls.autoRotate = giro; controls.autoRotateSpeed = 1.6; marcar(); },
+    girando: () => giro,
+    // "construção": o modelo aparece de baixo para cima
+    construir(ms = 6500, fim) {
+      const box = caixaVisivel(); if (box.isEmpty()) return;
+      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { fim?.(); return; }
+      montagem = { box, ms, t0: performance.now(), fim }; marcar();
+    },
+    setAlphaCategoria(cat, alpha) { if (alpha == null || alpha >= 0.999) estado.alphaCat.delete(cat); else estado.alphaCat.set(cat, Math.max(0.04, alpha)); modelos.forEach(m => m.meshes.forEach(x => { if (x.userData.categoria === cat) pintar(x); })); marcar(); },
+    setApresentacao(on) {
+      estado.modoCor = on ? "apresentacao" : "ifc"; modelos.forEach(m => m.meshes.forEach(pintar));
+      grade.visible = !on;
+      renderer.shadowMap.enabled = !!on; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      const b = caixaTotal();
+      if (on && !b.isEmpty()) {
+        const c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()), r = Math.max(sz.x, sz.z, 8);
+        sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); sol.shadow.bias = -0.0006;
+        sol.position.set(c.x + r * 0.9, b.max.y + r * 1.2, c.z + r * 0.55); sol.target.position.copy(c); scene.add(sol.target);
+        Object.assign(sol.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 0.5, far: r * 4 }); sol.shadow.camera.updateProjectionMatrix();
+        if (!chao) { chao = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshLambertMaterial({ color: 0x8fa86a })); chao.rotation.x = -Math.PI / 2; chao.receiveShadow = true; scene.add(chao); }
+        chao.scale.setScalar(r * 4); chao.position.set(c.x, b.min.y - 0.03, c.z); chao.visible = true;
+        modelos.forEach(m => m.meshes.forEach(x => { const a = x.userData.alpha; x.castShadow = a >= 0.99 && x.userData.categoria !== "Terreno"; x.receiveShadow = true; }));
+      } else { sol.castShadow = false; if (chao) chao.visible = false; }
+      marcar();
+    },
+    setCorChao(cor) { if (chao) { chao.material.color.set(cor); marcar(); } },
+    projetar(xyz) {
+      const v = new THREE.Vector3(...xyz).project(camera); const r = renderer.domElement;
+      return { x: (v.x + 1) / 2 * r.clientWidth, y: (1 - v.y) / 2 * r.clientHeight, visivel: v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (estado.corte == null || plano.distanceToPoint(new THREE.Vector3(...xyz)) >= 0) };
+    },
+    pegarPonto(fn) { pegarPonto = fn; renderer.domElement.style.cursor = fn ? "crosshair" : ""; },
+    aoRenderizar(fn) { aoRender.add(fn); return () => aoRender.delete(fn); },
+    redesenhar: marcar,
     capturar() { renderer.render(scene, camera); return renderer.domElement.toDataURL("image/png"); },
     // Isométrico para AutoCAD (DXF) do que está visível, com a vista e o corte atuais
     gerarIsometrico(opcoes) {
