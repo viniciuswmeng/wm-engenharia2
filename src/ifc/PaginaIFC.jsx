@@ -225,6 +225,7 @@ export function PaginaIFC({ projetos = [], usuarioAtual }) {
     avisar(`Link com ${Math.min(at.length, 10)} modelos sobrepostos copiado.`);
   }
 
+  const [configApres, setConfigApres] = useState(null);
   async function alterar(modelo, campos) {
     try {
       const novo = await modelosIfc.atualizar(modelo.id, campos);
@@ -296,6 +297,7 @@ export function PaginaIFC({ projetos = [], usuarioAtual }) {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
+        {configApres && <ModalApresentacao modelo={salvos.find(x => x.id === configApres.id) || configApres} projeto={projPorId[configApres.projetoId]} onAlterar={alterar} onFechar={() => setConfigApres(null)} />}
         <Abas valor={aba} onChange={setAba} itens={[{ id: "viz", label: "Visualizador", icone: "cubo" }, { id: "salvos", label: "Modelos dos projetos", icone: "pasta", badge: salvos.length || null }]} />
         {msg && <span role="status" style={{ fontSize: 13, fontWeight: 600, color: "#166534", background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "6px 12px" }}>{msg}</span>}
       </div>
@@ -364,6 +366,13 @@ export function PaginaIFC({ projetos = [], usuarioAtual }) {
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, padding: "3px 9px", borderRadius: 20, background: m.linkAtivo ? "#f0fdf4" : "#f3f4f6", color: m.linkAtivo ? "#166534" : K.sub }}>
                       <span style={{ width: 7, height: 7, borderRadius: 4, background: m.linkAtivo ? K.verde : "#9ca3af" }} />{m.linkAtivo ? "Link do cliente ativo" : "Link desativado"}
                     </span>
+                    <div role="radiogroup" aria-label={`Como o link de ${m.nome} abre`} style={{ display: "flex", gap: 4, marginTop: 6 }}>
+                      {[["padrao", "Padrão"], ["animada", "Animada"]].map(([k, r]) => { const on = (k === "animada") === (m.apresentacao?.modo === "animada"); return (
+                        <button key={k} type="button" role="radio" aria-checked={on} title={k === "animada" ? "O link abre na apresentação animada" : "O link abre no visualizador técnico"}
+                          onClick={() => { if (!on) alterar(m, { apresentacao: { ...(m.apresentacao || {}), modo: k } }); }}
+                          style={btn(on ? "pri" : "sec", { padding: "3px 9px", fontSize: 11.5 })}>{r}</button>); })}
+                      {m.apresentacao?.modo === "animada" && <button type="button" onClick={() => setConfigApres(m)} title="Configurar a apresentação animada" style={btn("sec", { padding: "3px 9px", fontSize: 11.5 })}>🎬 Configurar</button>}
+                    </div>
                   </div>
                   <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
                     <button onClick={() => abrirSalvo(m)} style={btn("pri", { padding: "7px 12px", fontSize: 13 })}>Abrir</button>
