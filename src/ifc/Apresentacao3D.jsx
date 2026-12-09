@@ -32,6 +32,7 @@ export default function Apresentacao3D({ carregar, config: configInicial, editav
   const [transp, setTransp] = useState(() => ({ ...(configInicial?.transparencia || {}) }));
   const [catTransp, setCatTransp] = useState("");
   const [corte, setCorte] = useState(100);
+  const [terreno, setTerreno] = useState({ max: 0, auto: 0, valor: null });
   const [vistaAtiva, setVistaAtiva] = useState("iso");
   const [girando, setGirando] = useState(false);
   const [tour, setTour] = useState(false);
@@ -66,6 +67,9 @@ export default function Apresentacao3D({ carregar, config: configInicial, editav
         const tr = { ...(configInicial?.transparencia || {}) }; if (todas.has("Terreno") && tr.Terreno == null) tr.Terreno = 0.15;
         setTransp(tr); Object.entries(tr).forEach(([c, v]) => z.setAlphaCategoria(c, 1 - v));
         setCatTransp(todas.has("Terreno") ? "Terreno" : lista[0]?.nome || "");
+        const lim = z.limitesTerreno();
+        const nv = Number.isFinite(Number(configInicial?.nivelTerreno)) ? Math.min(lim.max, Math.max(0, Number(configInicial.nivelTerreno))) : null;
+        z.setNivelTerreno(nv); setTerreno({ max: lim.max, auto: lim.auto, valor: nv });
         z.setApresentacao(true);
         const inicial = configInicial?.vistas?.[0];
         if (inicial) z.animarCamera(inicial.pos, inicial.alvo, 1); else z.enquadrar("iso");
@@ -130,7 +134,7 @@ export default function Apresentacao3D({ carregar, config: configInicial, editav
   };
   const salvar = async () => {
     setSalvando(true); setMsg("");
-    try { await onSalvar({ ...cfg, ocultas: [...ocultas], transparencia: transp }); setMsg("Apresentação salva."); }
+    try { await onSalvar({ ...cfg, ocultas: [...ocultas], transparencia: transp, nivelTerreno: terreno.valor }); setMsg("Apresentação salva."); }
     catch (e) { setMsg("Não foi possível salvar: " + (e?.message || e)); }
     finally { setSalvando(false); }
   };
@@ -191,6 +195,12 @@ export default function Apresentacao3D({ carregar, config: configInicial, editav
                 {cats.map(c => <option key={c.nome} value={c.nome}>{c.nome}</option>)}
               </select></label>
             <input type="range" min="0" max="95" value={Math.round((transp[catTransp] || 0) * 100)} onChange={e => mudarTransp(catTransp, Number(e.target.value) / 100)} aria-label={`Transparência de ${catTransp}`} style={{ width: "100%", accentColor: "#1565d8" }} />
+          </>}
+          {terreno.max > 0 && <>
+            <label style={{ display: "block", fontSize: 12.5, color: "#5b636d", marginTop: 6 }} htmlFor="ap-terreno">Nível do terreno: <b>{(terreno.valor ?? terreno.auto).toFixed(2).replace(".", ",")} m</b> acima da base{terreno.valor == null ? " (automático)" : ""}</label>
+            <input id="ap-terreno" type="range" min="0" max={terreno.max} step="0.05" value={terreno.valor ?? terreno.auto}
+              onChange={e => { const v = Number(e.target.value); setTerreno(t => ({ ...t, valor: v })); viz.current?.setNivelTerreno(v); }} style={{ width: "100%", accentColor: "#1565d8" }} />
+            {editavel && terreno.valor != null && <button type="button" onClick={() => { setTerreno(t => ({ ...t, valor: null })); viz.current?.setNivelTerreno(null); }} style={{ ...S.bt(false), minHeight: 28, fontSize: 12, marginBottom: 4 }}>Voltar ao automático (topo das fundações)</button>}
           </>}
           <label style={{ display: "block", fontSize: 12.5, color: "#5b636d", marginTop: 6 }} htmlFor="ap-corte">Cortar acima do nível: <b>{corte >= 100 ? "tudo visível" : `${corte}% da altura`}</b></label>
           <input id="ap-corte" type="range" min="0" max="100" value={corte} onChange={e => mudarCorte(Number(e.target.value))} style={{ width: "100%", accentColor: "#1565d8" }} />

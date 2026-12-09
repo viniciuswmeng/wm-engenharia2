@@ -274,6 +274,25 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
     if (box.isEmpty()) modelos.forEach(m => box.expandByObject(m.grupo));
     return box;
   }
+  // Nível do terreno (apresentação): de baixo das fundações até, no máximo, a base da laje/piso mais baixo
+  // (o terreno nunca passa por cima da edificação). nivelTerreno = metros acima do fundo do modelo; null = automático.
+  let nivelTerreno = null;
+  function caixaCats(cats) { const b = new THREE.Box3(); modelos.forEach(m => m.meshes.forEach(x => { if (cats.includes(x.userData.categoria)) b.expandByObject(x); })); return b; }
+  function limitesTerreno() {
+    const t = caixaTotal(); if (t.isEmpty()) return { min: 0, max: 0, auto: 0 };
+    const base = t.min.y;
+    const laje = caixaCats(["Lajes", "Paredes", "Revestimentos"]);
+    const fund = caixaCats(["Fundações", "Estacas"]);
+    let teto = !laje.isEmpty() ? laje.min.y - base : Math.min(1.5, (t.max.y - base) * 0.25);
+    teto = Math.max(0, teto - 0.02);
+    // automático: no topo das fundações (sapatas/blocos enterrados), sem passar do teto
+    const auto = !fund.isEmpty() ? Math.min(teto, Math.max(0, fund.max.y - base)) : 0;
+    return { min: 0, max: Math.round(teto * 100) / 100, auto: Math.round(auto * 100) / 100, base };
+  }
+  function nivelChao() {
+    const l = limitesTerreno(); const v = nivelTerreno == null ? l.auto : Math.min(l.max, Math.max(0, nivelTerreno));
+    return (l.base ?? 0) + v - 0.005;
+  }
   function caixaTotal() { const b = new THREE.Box3(); modelos.forEach(m => b.expandByObject(m.grupo)); return b; }
 
   function calcVista(vista = "iso") {
@@ -522,13 +541,18 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
         sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); sol.shadow.bias = -0.0006;
         sol.position.set(c.x + r * 0.9, b.max.y + r * 1.2, c.z + r * 0.55); sol.target.position.copy(c); scene.add(sol.target);
         Object.assign(sol.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 0.5, far: r * 4 }); sol.shadow.camera.updateProjectionMatrix();
-        if (!chao) { chao = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshLambertMaterial({ color: 0x8fa86a })); chao.rotation.x = -Math.PI / 2; chao.receiveShadow = true; scene.add(chao); }
-        chao.scale.setScalar(r * 4); chao.position.set(c.x, b.min.y - 0.03, c.z); chao.visible = true;
+        // terreno até o horizonte: plano grande que some na névoa (sem borda "flutuando" contra o céu)
+        if (!chao) { chao = new THREE.Mesh(new THREE.CircleGeometry(1, 96), new THREE.MeshLambertMaterial({ color: 0x8fa86a })); chao.rotation.x = -Math.PI / 2; chao.receiveShadow = true; scene.add(chao); }
+        chao.scale.setScalar(r * 60); chao.position.set(c.x, nivelChao(), c.z); chao.visible = true;
+        scene.fog = new THREE.Fog(0xe6ecf1, r * 5, r * 24);
+        camera.far = Math.max(camera.far, r * 80); camera.updateProjectionMatrix();
         modelos.forEach(m => m.meshes.forEach(x => { const a = x.userData.alpha; x.castShadow = a >= 0.99 && x.userData.categoria !== "Terreno"; x.receiveShadow = true; }));
-      } else { sol.castShadow = false; if (chao) chao.visible = false; }
+      } else { sol.castShadow = false; if (chao) chao.visible = false; scene.fog = null; }
       marcar();
     },
     setCorChao(cor) { if (chao) { chao.material.color.set(cor); marcar(); } },
+    limitesTerreno,
+    setNivelTerreno(m) { nivelTerreno = m == null || !Number.isFinite(Number(m)) ? null : Number(m); if (chao) chao.position.y = nivelChao(); marcar(); },
     projetar(xyz) {
       const v = new THREE.Vector3(...xyz).project(camera); const r = renderer.domElement;
       return { x: (v.x + 1) / 2 * r.clientWidth, y: (1 - v.y) / 2 * r.clientHeight, visivel: v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (estado.corte == null || plano.distanceToPoint(new THREE.Vector3(...xyz)) >= 0) };
