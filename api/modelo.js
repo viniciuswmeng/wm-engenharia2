@@ -51,7 +51,8 @@ function apresentacaoPublica(a) {
     vistas: (Array.isArray(a.vistas) ? a.vistas : []).slice(0, 12).map(v => ({ id: txt(v.id, 20), nome: txt(v.nome, 40), pos: num3(v.pos), alvo: num3(v.alvo) })).filter(v => v.pos && v.alvo),
     etiquetas: (Array.isArray(a.etiquetas) ? a.etiquetas : []).slice(0, 20).map(t => ({ id: txt(t.id, 20), texto: txt(t.texto, 40), p: num3(t.p) })).filter(t => t.p),
     ocultas: (Array.isArray(a.ocultas) ? a.ocultas : []).slice(0, 60).map(c => txt(c, 40)),
-    nivelTerreno: Number.isFinite(Number(a.nivelTerreno)) && a.nivelTerreno !== null ? Math.max(0, Math.min(50, Number(a.nivelTerreno))) : null,
+    terreno: (() => { const t = a.terreno && typeof a.terreno === 'object' ? a.terreno : {}; const n = v => Number.isFinite(Number(v)) && v !== null ? Number(v) : null;
+      return { ativo: t.ativo !== false, nivel: n(t.nivel) == null ? null : Math.max(-50, Math.min(200, n(t.nivel))), inclinacao: Math.max(-100, Math.min(100, n(t.inclinacao) || 0)), direcao: ((n(t.direcao) || 0) % 360 + 360) % 360 }; })(),
     transparencia: Object.fromEntries(Object.entries(a.transparencia && typeof a.transparencia === 'object' ? a.transparencia : {}).slice(0, 60).map(([k, v]) => [txt(k, 40), Math.max(0, Math.min(0.95, Number(v) || 0))])),
   };
 }

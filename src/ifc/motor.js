@@ -108,7 +108,7 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
   const materiais = new Map();
   const estado = { wire: false, raiox: false, modoCor: "ifc", corte: null, filtros: { cat: new Set(), pav: new Set(), mod: new Set() }, alphaCat: new Map() };
   // apresentação animada: transição de câmera, giro automático, animação de construção, pontos clicados e etiquetas
-  let tween = null, giro = false, montagem = null, pegarPonto = null, chao = null; const aoRender = new Set();
+  let tween = null, giro = false, montagem = null, pegarPonto = null; const aoRender = new Set();
   const plano = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
   let selecionado = null;
   let origem = null;
@@ -274,24 +274,82 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
     if (box.isEmpty()) modelos.forEach(m => box.expandByObject(m.grupo));
     return box;
   }
-  // Nível do terreno (apresentação): de baixo das fundações até, no máximo, a base da laje/piso mais baixo
-  // (o terreno nunca passa por cima da edificação). nivelTerreno = metros acima do fundo do modelo; null = automático.
-  let nivelTerreno = null;
+  // ── Terreno da apresentação ──────────────────────────────────────────────
+  // Superfície de terreno (malha) + anel até o horizonte. Os elementos da edificação (lajes, vigas, pilares,
+  // paredes…) funcionam como "extrusão para cima" que corta o terreno: onde há elemento, o terreno só chega
+  // até a face de baixo dele. Fundações e estacas ficam enterradas. Nível livre, inclinação e direção.
+  const terr = { ativo: true, nivel: null, inclinacao: 0, direcao: 0, malha: null, anel: null, mapa: null };
+  const NAO_CORTAM = new Set(["Fundações", "Estacas", "Terreno", "Ambientes", "Armaduras", "Barras"]);
   function caixaCats(cats) { const b = new THREE.Box3(); modelos.forEach(m => m.meshes.forEach(x => { if (cats.includes(x.userData.categoria)) b.expandByObject(x); })); return b; }
   function limitesTerreno() {
-    const t = caixaTotal(); if (t.isEmpty()) return { min: 0, max: 0, auto: 0 };
-    const base = t.min.y;
-    const laje = caixaCats(["Lajes", "Paredes", "Revestimentos"]);
-    const fund = caixaCats(["Fundações", "Estacas"]);
-    let teto = !laje.isEmpty() ? laje.min.y - base : Math.min(1.5, (t.max.y - base) * 0.25);
-    teto = Math.max(0, teto - 0.02);
-    // automático: no topo das fundações (sapatas/blocos enterrados), sem passar do teto
-    const auto = !fund.isEmpty() ? Math.min(teto, Math.max(0, fund.max.y - base)) : 0;
-    return { min: 0, max: Math.round(teto * 100) / 100, auto: Math.round(auto * 100) / 100, base };
+    const t = caixaTotal(); if (t.isEmpty()) return { min: -5, max: 5, auto: 0, base: 0 };
+    const base = t.min.y, fund = caixaCats(["Fundações", "Estacas"]);
+    const auto = !fund.isEmpty() ? fund.max.y - base : 0; // padrão: topo das fundações
+    return { min: -5, max: Math.ceil(t.max.y - base + 2), auto: Math.round(auto * 100) / 100, base };
   }
-  function nivelChao() {
-    const l = limitesTerreno(); const v = nivelTerreno == null ? l.auto : Math.min(l.max, Math.max(0, nivelTerreno));
-    return (l.base ?? 0) + v - 0.005;
+  // mapa (grade XZ) da cota mais baixa dos elementos que cortam o terreno
+  function mapaDeCorte() {
+    const t = caixaTotal(); const c = t.getCenter(new THREE.Vector3()), sz = t.getSize(new THREE.Vector3());
+    const meia = Math.max(sz.x, sz.z) / 2 + Math.max(6, Math.max(sz.x, sz.z) * 0.35);
+    const n = Math.min(320, Math.max(60, Math.ceil((meia * 2) / 0.2))), passo = (meia * 2) / n;
+    const x0 = c.x - meia, z0 = c.z - meia, N = n + 1;
+    const fundo = new Float32Array(N * N).fill(Infinity);
+    const a = new THREE.Vector3(), b2 = new THREE.Vector3(), d = new THREE.Vector3();
+    modelos.forEach(m => m.meshes.forEach(mesh => {
+      if (NAO_CORTAM.has(mesh.userData.categoria)) return;
+      mesh.updateMatrixWorld(); const g = mesh.geometry, pos = g.attributes.position, idx = g.index; if (!pos) return;
+      const cnt = idx ? idx.count : pos.count, M = mesh.matrixWorld;
+      for (let k = 0; k < cnt; k += 3) {
+        const i0 = idx ? idx.getX(k) : k, i1 = idx ? idx.getX(k + 1) : k + 1, i2 = idx ? idx.getX(k + 2) : k + 2;
+        a.fromBufferAttribute(pos, i0).applyMatrix4(M); b2.fromBufferAttribute(pos, i1).applyMatrix4(M); d.fromBufferAttribute(pos, i2).applyMatrix4(M);
+        const minI = Math.max(0, Math.floor((Math.min(a.x, b2.x, d.x) - x0) / passo)), maxI = Math.min(n, Math.ceil((Math.max(a.x, b2.x, d.x) - x0) / passo));
+        const minJ = Math.max(0, Math.floor((Math.min(a.z, b2.z, d.z) - z0) / passo)), maxJ = Math.min(n, Math.ceil((Math.max(a.z, b2.z, d.z) - z0) / passo));
+        const den = (b2.z - d.z) * (a.x - d.x) + (d.x - b2.x) * (a.z - d.z);
+        for (let j = minJ; j <= maxJ; j++) for (let i = minI; i <= maxI; i++) {
+          const px = x0 + i * passo, pz = z0 + j * passo; let y;
+          if (Math.abs(den) < 1e-9) continue; // face vertical: as faces horizontais cobrem a área
+          {
+            const w1 = ((b2.z - d.z) * (px - d.x) + (d.x - b2.x) * (pz - d.z)) / den, w2 = ((d.z - a.z) * (px - d.x) + (a.x - d.x) * (pz - d.z)) / den, w3 = 1 - w1 - w2;
+            if (w1 < -0.02 || w2 < -0.02 || w3 < -0.02) continue;
+            y = w1 * a.y + w2 * b2.y + w3 * d.y;
+          }
+          const q = j * N + i; if (y < fundo[q]) fundo[q] = y;
+        }
+      }
+    }));
+    return { x0, z0, passo, n, N, fundo, c, meia };
+  }
+  function alturaTerreno(x, z) {
+    const l = limitesTerreno(), mp = terr.mapa;
+    const nv = (l.base ?? 0) + (terr.nivel == null ? l.auto : terr.nivel);
+    const ang = (terr.direcao * Math.PI) / 180, cx = mp ? mp.c.x : 0, cz = mp ? mp.c.z : 0;
+    return nv + (terr.inclinacao / 100) * ((x - cx) * Math.cos(ang) + (z - cz) * Math.sin(ang));
+  }
+  function montarTerreno() {
+    if (!terr.mapa) return;
+    const mp = terr.mapa, N = mp.N;
+    if (!terr.malha) {
+      const g = new THREE.BufferGeometry(), v = new Float32Array(N * N * 3), ix = [];
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const q = (j * N + i) * 3; v[q] = mp.x0 + i * mp.passo; v[q + 2] = mp.z0 + j * mp.passo; }
+      for (let j = 0; j < mp.n; j++) for (let i = 0; i < mp.n; i++) { const q = j * N + i; ix.push(q, q + N, q + 1, q + 1, q + N, q + N + 1); }
+      g.setAttribute("position", new THREE.BufferAttribute(v, 3)); g.setIndex(ix);
+      const mat = new THREE.MeshLambertMaterial({ color: 0x8fa86a });
+      terr.malha = new THREE.Mesh(g, mat); terr.malha.receiveShadow = true; terr.malha.userData.terreno = true; scene.add(terr.malha);
+      terr.anel = new THREE.Mesh(new THREE.RingGeometry(1, 60, 96, 1), mat); terr.anel.receiveShadow = true; scene.add(terr.anel);
+    }
+    const pos = terr.malha.geometry.attributes.position;
+    for (let q = 0; q < N * N; q++) {
+      const x = pos.array[q * 3], z = pos.array[q * 3 + 2];
+      pos.array[q * 3 + 1] = Math.min(alturaTerreno(x, z), mp.fundo[q] - 0.01);
+    }
+    pos.needsUpdate = true; terr.malha.geometry.computeVertexNormals(); terr.malha.geometry.computeBoundingSphere();
+    // anel externo até o horizonte, no mesmo plano (e inclinação), 1 cm abaixo para não brigar com a malha
+    const ang = (terr.direcao * Math.PI) / 180, k = terr.inclinacao / 100;
+    const normal = new THREE.Vector3(-k * Math.cos(ang), 1, -k * Math.sin(ang)).normalize();
+    terr.anel.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+    terr.anel.scale.setScalar(mp.meia * 0.98); terr.anel.position.set(mp.c.x, alturaTerreno(mp.c.x, mp.c.z) - 0.01, mp.c.z);
+    terr.malha.visible = terr.anel.visible = terr.ativo && estado.modoCor === "apresentacao";
+    marcar();
   }
   function caixaTotal() { const b = new THREE.Box3(); modelos.forEach(m => b.expandByObject(m.grupo)); return b; }
 
@@ -339,7 +397,12 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
     const esc = Math.ceil(r * 1.6 / 200 * 10) / 10 || 1; grade.scale.setScalar(Math.max(esc, 0.2));
   }
 
+  function descartarTerreno() { // modelos mudaram: o recorte do terreno é refeito na próxima vez
+    if (terr.malha) { scene.remove(terr.malha, terr.anel); terr.malha.geometry.dispose(); terr.anel.geometry.dispose(); terr.malha.material.dispose(); }
+    terr.malha = terr.anel = terr.mapa = null;
+  }
   async function carregar(buffer, { id, nome } = {}) {
+    descartarTerreno();
     const api = await obterApi();
     const mid = api.OpenModel(corrigirPerfis(new Uint8Array(buffer)), { COORDINATE_TO_ORIGIN: false, CIRCLE_SEGMENTS: 14 });
     if (mid < 0) throw new Error("Não foi possível abrir este arquivo IFC.");
@@ -488,6 +551,7 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
   }
 
   function removerModelo(id) {
+    descartarTerreno();
     const m = modelos.get(id); if (!m) return;
     if (selecionado?.userData.modeloId === id) selecionar(null);
     scene.remove(m.grupo); m.meshes.forEach(x => x.geometry.dispose());
@@ -541,18 +605,25 @@ export function criarVisualizador(el, { onSelecionar, onCaminharMudou } = {}) {
         sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); sol.shadow.bias = -0.0006;
         sol.position.set(c.x + r * 0.9, b.max.y + r * 1.2, c.z + r * 0.55); sol.target.position.copy(c); scene.add(sol.target);
         Object.assign(sol.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 0.5, far: r * 4 }); sol.shadow.camera.updateProjectionMatrix();
-        // terreno até o horizonte: plano grande que some na névoa (sem borda "flutuando" contra o céu)
-        if (!chao) { chao = new THREE.Mesh(new THREE.CircleGeometry(1, 96), new THREE.MeshLambertMaterial({ color: 0x8fa86a })); chao.rotation.x = -Math.PI / 2; chao.receiveShadow = true; scene.add(chao); }
-        chao.scale.setScalar(r * 60); chao.position.set(c.x, nivelChao(), c.z); chao.visible = true;
+        // terreno recortado pela edificação, até o horizonte (some na névoa)
+        if (!terr.mapa) terr.mapa = mapaDeCorte();
+        montarTerreno();
         scene.fog = new THREE.Fog(0xe6ecf1, r * 5, r * 24);
         camera.far = Math.max(camera.far, r * 80); camera.updateProjectionMatrix();
         modelos.forEach(m => m.meshes.forEach(x => { const a = x.userData.alpha; x.castShadow = a >= 0.99 && x.userData.categoria !== "Terreno"; x.receiveShadow = true; }));
-      } else { sol.castShadow = false; if (chao) chao.visible = false; scene.fog = null; }
+      } else { sol.castShadow = false; if (terr.malha) terr.malha.visible = terr.anel.visible = false; scene.fog = null; }
       marcar();
     },
-    setCorChao(cor) { if (chao) { chao.material.color.set(cor); marcar(); } },
     limitesTerreno,
-    setNivelTerreno(m) { nivelTerreno = m == null || !Number.isFinite(Number(m)) ? null : Number(m); if (chao) chao.position.y = nivelChao(); marcar(); },
+    // terreno: { ativo, nivel (m acima da base do modelo; null = topo das fundações), inclinacao (%), direcao (graus) }
+    setTerreno(o = {}) {
+      if ("ativo" in o) terr.ativo = !!o.ativo;
+      if ("nivel" in o) terr.nivel = o.nivel == null || !Number.isFinite(Number(o.nivel)) ? null : Number(o.nivel);
+      if ("inclinacao" in o) terr.inclinacao = Math.max(-100, Math.min(100, Number(o.inclinacao) || 0));
+      if ("direcao" in o) terr.direcao = ((Number(o.direcao) || 0) % 360 + 360) % 360;
+      montarTerreno(); marcar();
+    },
+    terreno: () => ({ ativo: terr.ativo, nivel: terr.nivel, inclinacao: terr.inclinacao, direcao: terr.direcao }),
     projetar(xyz) {
       const v = new THREE.Vector3(...xyz).project(camera); const r = renderer.domElement;
       return { x: (v.x + 1) / 2 * r.clientWidth, y: (1 - v.y) / 2 * r.clientHeight, visivel: v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (estado.corte == null || plano.distanceToPoint(new THREE.Vector3(...xyz)) >= 0) };
