@@ -1,4 +1,5 @@
 import PainelSeguranca from "../seguranca/PainelSeguranca.jsx";
+import PainelApiClaude from "../seguranca/PainelApiClaude.jsx";
 import ConfigAssinatura from "../portal/ConfigAssinatura.jsx";
 import EditorPermissoes from "../seguranca/EditorPermissoes.jsx";
 import CartaoBackup from "../planejamento/CartaoBackup.jsx";
@@ -273,6 +274,7 @@ export function Configuracoes({usuarios,onSalvarUsuarios,usuarioAtual,onFoto}){
 
       {["gestor","admin"].includes(usuarioAtual.perfil) && <Card><EditorPermissoes usuarioAtual={usuarioAtual}/></Card>}
       {["gestor","admin"].includes(usuarioAtual.perfil) && <Card><PainelSeguranca/></Card>}
+      {["gestor","admin"].includes(usuarioAtual.perfil) && <Card><PainelApiClaude/></Card>}
       {["gestor","admin"].includes(usuarioAtual.perfil) && <Card><ConfigAssinatura/></Card>}
 
       <Card>

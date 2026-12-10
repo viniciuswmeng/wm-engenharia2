@@ -1,0 +1,383 @@
+// api/mcp.js — API do Claude (servidor MCP, Streamable HTTP sem estado)
+//
+// Segurança (etapa 1: só leitura):
+//   • Chave própria do Claude, separada do login Google: "Authorization: Bearer wmk_<id>_<segredo>".
+//     Na Vercel fica só o HASH (variável WM_API_CHAVES = "id:escopos:sha256hex;id2:..."). Revogar = tirar da variável.
+//   • Interruptor em config_sistema.api_claude.ativo (desliga na hora, sem redeploy).
+//   • Só ferramentas da lista abaixo; cada uma faz consultas fixas (nada de SQL livre).
+//   • Validação de entrada, limite de requisições por chave e auditoria de tudo (api_auditoria).
+//   • Intec: o módulo Obras não é lido; tarefas de obras da Intec são excluídas.
+import { cabecalhosSb, temChaveServico } from "./_sb.js";
+import { iguais } from "./_auth.js";
+import { registrar, ipDe } from "./_seguranca.js";
+import { calcularPagamento, parcelasDoForm, numBR, textoVencimento } from "../src/contratos/pagamento.js";
+
+export const config = { runtime: "edge" };
+
+const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
+const VERSOES = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const LIMITE_MIN = 60, LIMITE_DIA = 2000, MAX_CORPO = 16384;
+
+// ─── utilitários ─────────────────────────────────────────────────────────────
+const json = (obj, status = 200, extra = {}) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra } });
+const rpcOk = (id, result) => json({ jsonrpc: "2.0", id, result });
+const rpcErro = (id, code, message, status = 200) => json({ jsonrpc: "2.0", id: id ?? null, error: { code, message } }, status);
+const semAcento = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+const digitos = s => String(s ?? "").replace(/\D/g, "");
+const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
+const ehIntec = (...campos) => campos.some(c => /\bintec\b/i.test(String(c || "")));
+
+async function sha256hex(txt) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function rest(caminho, opcoes = {}) {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${caminho}`, { ...opcoes, headers: cabecalhosSb({ "Content-Type": "application/json", ...(opcoes.headers || {}) }) });
+  if (!r.ok) throw new Error(`banco ${r.status}`);
+  return r;
+}
+const ler = async caminho => (await rest(caminho)).json();
+async function contar(caminho) {
+  const r = await rest(caminho, { headers: { Prefer: "count=exact", Range: "0-0" } });
+  return Number((r.headers.get("content-range") || "").split("/")[1]) || 0;
+}
+
+// ─── chave do Claude ─────────────────────────────────────────────────────────
+// WM_API_CHAVES="claude1:leitura:<sha256 do token inteiro>;claude2:leitura+escrita:<hash>"
+function chavesCadastradas() {
+  return String(process.env.WM_API_CHAVES || "").split(/[;\n]+/).map(s => s.trim()).filter(Boolean).map(s => {
+    const [id, escopos, hash] = s.split(":").map(x => (x || "").trim());
+    return { id, escopos: (escopos || "").split("+").filter(Boolean), hash: (hash || "").toLowerCase() };
+  }).filter(c => /^[a-z0-9]{3,16}$/.test(c.id) && /^[0-9a-f]{64}$/.test(c.hash) && c.escopos.length);
+}
+async function autenticar(req) {
+  const h = String(req.headers.get("authorization") || "");
+  const m = h.match(/^Bearer\s+(wmk_([a-z0-9]{3,16})_[A-Za-z0-9_-]{32,64})$/);
+  if (!m) return null;
+  const chave = chavesCadastradas().find(c => c.id === m[2]);
+  if (!chave) return null;
+  return iguais(await sha256hex(m[1]), chave.hash) ? { id: chave.id, escopos: chave.escopos } : null;
+}
+
+// ─── auditoria e limites ─────────────────────────────────────────────────────
+const mascarar = v => (typeof v === "string" ? v.slice(0, 200).replace(/\d[\d.\-/]{7,}\d/g, s => { const d = digitos(s); return d.length >= 8 ? "•••" + d.slice(-3) : s; }) : v);
+const limparParams = p => JSON.parse(JSON.stringify(p || {}, (k, v) => mascarar(v)));
+async function auditar(reg) {
+  try {
+    await rest("api_auditoria", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({
+      chave_id: reg.chave || "", ferramenta: String(reg.ferramenta || "").slice(0, 60), escopo: reg.escopo || "",
+      parametros: limparParams(reg.parametros), resultado: reg.resultado, itens: reg.itens || 0,
+      ids: (reg.ids || []).slice(0, 50).map(x => String(x).slice(0, 40)), erro: String(reg.erro || "").slice(0, 300),
+      ip: reg.ip || "", duracao_ms: reg.duracao || 0 }) });
+    return true;
+  } catch { return false; }
+}
+async function dentroDoLimite(chaveId) {
+  const id = encodeURIComponent(chaveId);
+  const min = new Date(Date.now() - 60000).toISOString(), dia = new Date(Date.now() - 86400000).toISOString();
+  const [a, b] = await Promise.all([contar(`api_auditoria?select=id&chave_id=eq.${id}&criado_em=gte.${min}`), contar(`api_auditoria?select=id&chave_id=eq.${id}&criado_em=gte.${dia}`)]);
+  return a < LIMITE_MIN && b < LIMITE_DIA;
+}
+async function apiLigada() {
+  const [c] = await ler("config_sistema?select=valor&chave=eq.api_claude&limit=1");
+  return !(c && c.valor && c.valor.ativo === false);
+}
+
+// ─── validação de entrada ────────────────────────────────────────────────────
+// esquema: { campo: { tipo:"string"|"number"|"boolean", max, min, enum, obrigatorio } }
+function validar(esquema, args) {
+  if (args == null) args = {};
+  if (typeof args !== "object" || Array.isArray(args)) throw new Error("Parâmetros devem ser um objeto.");
+  const out = {};
+  for (const k of Object.keys(args)) if (!esquema[k]) throw new Error(`Parâmetro desconhecido: ${k}`);
+  for (const [k, r] of Object.entries(esquema)) {
+    let v = args[k];
+    if (v === undefined || v === null || v === "") { if (r.obrigatorio) throw new Error(`Informe ${k}.`); continue; }
+    if (r.tipo === "string") {
+      if (typeof v === "number") v = String(v);
+      if (typeof v !== "string") throw new Error(`${k} deve ser texto.`);
+      v = v.trim(); if (v.length > (r.max || 120)) throw new Error(`${k} muito longo.`);
+      if (r.enum && !r.enum.includes(v)) throw new Error(`${k} deve ser: ${r.enum.join(", ")}.`);
+    } else if (r.tipo === "number") {
+      v = typeof v === "string" ? numBR(v) : v;
+      if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`${k} deve ser número.`);
+      if (r.min != null && v < r.min) throw new Error(`${k} mínimo ${r.min}.`);
+      if (r.max != null && v > r.max) throw new Error(`${k} máximo ${r.max}.`);
+    } else if (r.tipo === "boolean") {
+      if (typeof v !== "boolean") throw new Error(`${k} deve ser verdadeiro ou falso.`);
+    }
+    out[k] = v;
+  }
+  return out;
+}
+const esquemaJSON = esq => ({
+  type: "object", additionalProperties: false,
+  properties: Object.fromEntries(Object.entries(esq).map(([k, r]) => [k, { type: r.tipo, description: r.desc, ...(r.enum ? { enum: r.enum } : {}), ...(r.tipo === "string" ? { maxLength: r.max || 120 } : {}), ...(r.min != null ? { minimum: r.min } : {}), ...(r.max != null && r.tipo === "number" ? { maximum: r.max } : {}) }])),
+  required: Object.entries(esq).filter(([, r]) => r.obrigatorio).map(([k]) => k),
+});
+
+// ─── leitura dos dados ───────────────────────────────────────────────────────
+const SEL_CONTRATO = "id,titulo,updated_at,nome:dados->>nomeCompleto,cpf:dados->>cpfCnpj,tipoPessoa:dados->>tipoPessoa,email:dados->>email,endereco:dados->>endereco,cidadeUF:dados->>cidadeUF,valorTotal:dados->>valorTotal,servicos:dados->servicos,descricao:dados->>descricaoEdificacao,pagamento:dados->pagamento,percEntrada:dados->>percEntrada,projetoId:dados->_fluxo->>projetoId,situacao:dados->_fluxo->>status,dataContrato:dados->>dataContrato";
+const SEL_PROJETO = "id,codigo,cliente,tipo,status,progresso,disciplinas,responsavel,coresponsavel,ano,data_contrato,data_entrega_prevista,data_entrega_real,tem_contrato,parcelas,obs";
+
+async function contratos() {
+  const l = await ler(`contratos?select=${SEL_CONTRATO}&order=updated_at.desc&limit=1000`);
+  return l.filter(c => !ehIntec(c.nome, c.titulo));
+}
+async function projetos(filtro = "") {
+  const l = await ler(`projetos?select=${SEL_PROJETO}&order=codigo.desc&limit=1000${filtro}`);
+  return l.filter(p => !ehIntec(p.cliente, p.codigo, p.obs));
+}
+function parcelasPlanejadas(c) {
+  try {
+    const calc = calcularPagamento(parcelasDoForm({ pagamento: c.pagamento, percEntrada: c.percEntrada }), c.valorTotal);
+    return calc.linhas.map((p, i) => ({ n: i + 1, descricao: p.desc || `Parcela ${i + 1}`, valor: r2(p.valorCalc), percentual: r2(p.pctCalc), vencimento: textoVencimento(p) }));
+  } catch { return []; }
+}
+const resumoContrato = (c, comParcelas = true) => ({
+  id: c.id, titulo: c.titulo || "", cliente: c.nome || "", cpfCnpj: c.cpf || "", tipoPessoa: c.tipoPessoa === "juridica" ? "jurídica" : "física",
+  email: c.email || "", endereco: c.endereco || "", cidadeUF: c.cidadeUF || "", valorTotal: r2(numBR(c.valorTotal)),
+  servicos: Array.isArray(c.servicos) ? c.servicos.slice(0, 20) : [], descricaoEdificacao: c.descricao || "",
+  projetoId: c.projetoId || null, situacao: c.situacao || "rascunho", dataContrato: c.dataContrato || null, atualizadoEm: c.updated_at,
+  ...(comParcelas ? { parcelasDoContrato: parcelasPlanejadas(c) } : {}),
+});
+function financeiro(p) {
+  const l = Array.isArray(p.parcelas) ? p.parcelas : [];
+  const total = r2(l.reduce((a, x) => a + (Number(x.valor) || 0), 0)), recebido = r2(l.reduce((a, x) => a + (x.pago ? Number(x.valor) || 0 : 0), 0));
+  return { total, recebido, emAberto: r2(total - recebido), parcelas: l.length };
+}
+const resumoProjeto = p => ({
+  id: p.id, codigo: p.codigo, cliente: p.cliente, tipo: p.tipo, status: p.status, progresso: p.progresso || 0,
+  disciplinas: (Array.isArray(p.disciplinas) ? p.disciplinas : []).map(d => (typeof d === "string" ? d : d && (d.id || d.tipo))).filter(Boolean),
+  responsavel: p.responsavel || "", coresponsavel: p.coresponsavel || "", ano: p.ano,
+  dataContrato: p.data_contrato, entregaPrevista: p.data_entrega_prevista, entregaReal: p.data_entrega_real,
+  temContrato: !!p.tem_contrato, financeiro: financeiro(p),
+});
+const casaNome = (alvo, termo) => { const a = semAcento(alvo); return semAcento(termo).split(/\s+/).filter(Boolean).every(w => a.includes(w)); };
+
+// ─── ferramentas ─────────────────────────────────────────────────────────────
+const FERRAMENTAS = {
+  buscar_cliente: {
+    escopo: "leitura",
+    descricao: "Busca clientes da WM pelo nome (ou parte dele) ou pelo CPF/CNPJ. Devolve dados cadastrais (dos contratos), contratos e projetos do cliente.",
+    esquema: { termo: { tipo: "string", max: 80, obrigatorio: true, desc: "Nome, parte do nome ou CPF/CNPJ (com ou sem pontuação)" } },
+    async rodar({ termo }) {
+      const d = digitos(termo), porDoc = d.length >= 11;
+      if (!porDoc && semAcento(termo).length < 3) throw new Error("Digite pelo menos 3 letras.");
+      const [cs, ps] = await Promise.all([contratos(), projetos()]);
+      const achados = cs.filter(c => (porDoc ? digitos(c.cpf) === d : casaNome(c.nome, termo)));
+      const grupos = new Map();
+      achados.forEach(c => { const k = digitos(c.cpf) || semAcento(c.nome); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(c); });
+      const out = [...grupos.values()].slice(0, 10).map(g => {
+        const c0 = g[0], ids = new Set(g.map(c => c.projetoId).filter(Boolean));
+        const projs = ps.filter(p => ids.has(p.id) || casaNome(p.cliente, c0.nome));
+        return { nome: c0.nome, cpfCnpj: c0.cpf || "", tipoPessoa: c0.tipoPessoa === "juridica" ? "jurídica" : "física", email: c0.email || "", endereco: c0.endereco || "",
+          contratos: g.map(c => ({ id: c.id, titulo: c.titulo, valorTotal: r2(numBR(c.valorTotal)), projetoId: c.projetoId || null, situacao: c.situacao || "rascunho" })),
+          projetos: projs.slice(0, 20).map(p => ({ id: p.id, codigo: p.codigo, tipo: p.tipo, status: p.status })) };
+      });
+      // cliente só com projeto (sem contrato cadastrado no sistema)
+      if (!porDoc && out.length < 10) {
+        const jaTem = new Set(out.flatMap(o => o.projetos.map(p => p.id)));
+        const soProj = ps.filter(p => !jaTem.has(p.id) && casaNome(p.cliente, termo));
+        const porNome = new Map(); soProj.forEach(p => { const k = semAcento(p.cliente); if (!porNome.has(k)) porNome.set(k, []); porNome.get(k).push(p); });
+        [...porNome.values()].slice(0, 10 - out.length).forEach(l => out.push({ nome: l[0].cliente, cpfCnpj: "", semContratoNoSistema: true, contratos: [], projetos: l.map(p => ({ id: p.id, codigo: p.codigo, tipo: p.tipo, status: p.status })) }));
+      }
+      return { dados: { encontrados: out.length, clientes: out }, ids: out.flatMap(o => o.contratos.map(c => "c" + c.id)) };
+    },
+  },
+  buscar_contrato: {
+    escopo: "leitura",
+    descricao: "Busca contratos por cliente (nome ou CPF/CNPJ), por projeto (id ou código) e/ou por valor (total do contrato ou de uma parcela, tolerância de R$ 1). Informe ao menos um filtro.",
+    esquema: {
+      cliente: { tipo: "string", max: 80, desc: "Nome ou CPF/CNPJ do cliente" },
+      projeto: { tipo: "string", max: 40, desc: "Id ou código do projeto (ex.: 16.CB.0926)" },
+      valor: { tipo: "number", min: 0.01, max: 100000000, desc: "Valor do contrato ou de uma parcela, em reais" },
+    },
+    async rodar({ cliente, projeto, valor }) {
+      if (!cliente && !projeto && valor == null) throw new Error("Informe cliente, projeto ou valor.");
+      let cs = await contratos();
+      if (cliente) { const d = digitos(cliente); cs = cs.filter(c => (d.length >= 11 ? digitos(c.cpf) === d : casaNome(c.nome, cliente))); }
+      if (projeto) {
+        const ps = await projetos(); const alvo = semAcento(projeto);
+        const ids = new Set(ps.filter(p => semAcento(p.id) === alvo || semAcento(p.codigo) === alvo || semAcento(p.codigo).includes(alvo)).map(p => p.id));
+        cs = cs.filter(c => c.projetoId && ids.has(c.projetoId));
+      }
+      if (valor != null) cs = cs.filter(c => Math.abs(numBR(c.valorTotal) - valor) <= 1 || parcelasPlanejadas(c).some(p => Math.abs(p.valor - valor) <= 1));
+      const out = cs.slice(0, 10).map(c => resumoContrato(c));
+      return { dados: { encontrados: cs.length, mostrando: out.length, contratos: out }, ids: out.map(c => "c" + c.id) };
+    },
+  },
+  listar_parcelas: {
+    escopo: "leitura",
+    descricao: "Parcelas de um contrato ou projeto: o plano do contrato (valor e regra de vencimento) e o controle financeiro do projeto (pago / em aberto). Etapa 1: ainda não há data de vencimento nem data de pagamento.",
+    esquema: {
+      contrato_id: { tipo: "number", min: 1, max: 1e12, desc: "Id do contrato" },
+      projeto: { tipo: "string", max: 40, desc: "Id ou código do projeto" },
+      status: { tipo: "string", enum: ["aberta", "paga", "todas"], desc: "Filtro das parcelas do financeiro (padrão: todas)" },
+    },
+    async rodar({ contrato_id, projeto, status = "todas" }) {
+      if (!contrato_id && !projeto) throw new Error("Informe contrato_id ou projeto.");
+      let contrato = null, proj = null;
+      if (contrato_id) { [contrato] = (await contratos()).filter(c => Number(c.id) === contrato_id); if (!contrato) throw new Error("Contrato não encontrado."); }
+      const ps = await projetos();
+      const alvo = semAcento(projeto || contrato?.projetoId || "");
+      if (alvo) proj = ps.find(p => semAcento(p.id) === alvo || semAcento(p.codigo) === alvo) || null;
+      if (projeto && !proj) throw new Error("Projeto não encontrado.");
+      if (!contrato && proj) [contrato] = (await contratos()).filter(c => c.projetoId === proj.id);
+      const fin = (Array.isArray(proj?.parcelas) ? proj.parcelas : []).map((x, i) => ({ n: i + 1, descricao: x.desc || `Parcela ${i + 1}`, valor: r2(x.valor), situacao: x.pago ? "paga" : "aberta" }))
+        .filter(x => status === "todas" || x.situacao === status);
+      return { dados: {
+        contrato: contrato ? { id: contrato.id, cliente: contrato.nome, valorTotal: r2(numBR(contrato.valorTotal)), parcelas: parcelasPlanejadas(contrato) } : null,
+        projeto: proj ? { id: proj.id, codigo: proj.codigo, cliente: proj.cliente, financeiro: financeiro(proj), parcelas: fin } : null,
+        observacao: "As parcelas do contrato são o plano; a situação (paga/aberta) está no financeiro do projeto.",
+      }, ids: [contrato && "c" + contrato.id, proj && proj.id].filter(Boolean) };
+    },
+  },
+  listar_projetos: {
+    escopo: "leitura",
+    descricao: "Lista projetos da WM com filtros opcionais. Devolve resumo com status, progresso, disciplinas, datas e financeiro.",
+    esquema: {
+      status: { tipo: "string", max: 30, desc: "Status exato (ex.: Em andamento, PAUSADO, CONCLUÍDO)" },
+      cliente: { tipo: "string", max: 80, desc: "Parte do nome do cliente" },
+      tipo: { tipo: "string", max: 4, desc: "Sigla da disciplina principal (PE, EL, PH, PA, PI, PP, CB...)" },
+      ano: { tipo: "number", min: 2000, max: 2100, desc: "Ano do projeto" },
+      somente_ativos: { tipo: "boolean", desc: "Só projetos não concluídos" },
+      limite: { tipo: "number", min: 1, max: 50, desc: "Quantidade máxima (padrão 20)" },
+    },
+    async rodar({ status, cliente, tipo, ano, somente_ativos, limite = 20 }) {
+      let l = await projetos();
+      if (status) l = l.filter(p => semAcento(p.status) === semAcento(status));
+      if (cliente) l = l.filter(p => casaNome(p.cliente, cliente));
+      if (tipo) l = l.filter(p => String(p.tipo || "").toUpperCase() === tipo.toUpperCase());
+      if (ano) l = l.filter(p => Number(p.ano) === ano);
+      if (somente_ativos) l = l.filter(p => !/conclu/i.test(p.status || ""));
+      const out = l.slice(0, Math.floor(limite)).map(resumoProjeto);
+      return { dados: { encontrados: l.length, mostrando: out.length, projetos: out }, ids: out.map(p => p.id) };
+    },
+  },
+  ver_projeto: {
+    escopo: "leitura",
+    descricao: "Detalhes de um projeto: resumo, parcelas do financeiro, contrato ligado, ARTs e tarefas abertas.",
+    esquema: { projeto: { tipo: "string", max: 40, obrigatorio: true, desc: "Id ou código do projeto" } },
+    async rodar({ projeto }) {
+      const alvo = semAcento(projeto);
+      const p = (await projetos()).find(x => semAcento(x.id) === alvo || semAcento(x.codigo) === alvo);
+      if (!p) throw new Error("Projeto não encontrado.");
+      const id = encodeURIComponent(p.id);
+      const [cs, arts, tarefas] = await Promise.all([
+        contratos(),
+        ler(`projeto_arts?select=disciplina,situacao,numero,data_emissao&projeto_id=eq.${id}&limit=50`).catch(() => []),
+        ler(`tarefas?select=titulo,vence_em,prioridade,responsavel_id,status&projeto_id=eq.${id}&status=eq.aberta&limit=50`).catch(() => []),
+      ]);
+      const ligados = cs.filter(c => c.projetoId === p.id).map(c => resumoContrato(c));
+      return { dados: {
+        ...resumoProjeto(p), observacoes: String(p.obs || "").slice(0, 1000),
+        parcelas: (Array.isArray(p.parcelas) ? p.parcelas : []).map((x, i) => ({ n: i + 1, descricao: x.desc || "", valor: r2(x.valor), situacao: x.pago ? "paga" : "aberta" })),
+        contratos: ligados, arts, tarefasAbertas: tarefas,
+      }, ids: [p.id, ...ligados.map(c => "c" + c.id)] };
+    },
+  },
+  listar_pendencias: {
+    escopo: "leitura",
+    descricao: "Pendências da WM: tarefas abertas (com vencimento), projetos concluídos sem ART registrada e projetos concluídos com parcelas em aberto.",
+    esquema: {
+      tipo: { tipo: "string", enum: ["tarefas", "arts", "parcelas", "todas"], desc: "Qual pendência (padrão: todas)" },
+      limite: { tipo: "number", min: 1, max: 100, desc: "Máximo por grupo (padrão 30)" },
+    },
+    async rodar({ tipo = "todas", limite = 30 }) {
+      const n = Math.floor(limite), out = {}, ids = [];
+      const ps = (tipo === "tarefas") ? [] : await projetos();
+      const concluidos = ps.filter(p => /conclu/i.test(p.status || ""));
+      if (tipo === "tarefas" || tipo === "todas") {
+        const [tarefas, obrasIntec] = await Promise.all([
+          ler("tarefas?select=id,titulo,vence_em,prioridade,responsavel_id,projeto_id,obra_id&status=eq.aberta&order=vence_em.asc.nullslast&limit=300"),
+          // fecha por segurança: se não der para saber quais obras são da Intec, nenhuma tarefa de obra aparece
+          ler("obras?select=id,empresa,company:dados->>company").then(l => ({ ok: true, ids: new Set(l.filter(o => ehIntec(o.empresa, o.company)).map(o => o.id)) })).catch(() => ({ ok: false })),
+        ]);
+        const l = tarefas.filter(t => !t.obra_id || (obrasIntec.ok && !obrasIntec.ids.has(t.obra_id))).filter(t => !ehIntec(t.titulo)).slice(0, n);
+        out.tarefasAbertas = l.map(t => ({ titulo: t.titulo, venceEm: t.vence_em, prioridade: t.prioridade, responsavel: t.responsavel_id, projetoId: t.projeto_id || null }));
+        ids.push(...l.map(t => "t" + t.id));
+      }
+      if (tipo === "arts" || tipo === "todas") {
+        const arts = await ler("projeto_arts?select=projeto_id&limit=5000").catch(() => []);
+        const com = new Set(arts.map(a => a.projeto_id));
+        out.concluidosSemArt = concluidos.filter(p => !com.has(p.id)).slice(0, n).map(p => ({ id: p.id, codigo: p.codigo, cliente: p.cliente, entregaReal: p.data_entrega_real }));
+      }
+      if (tipo === "parcelas" || tipo === "todas") {
+        out.concluidosComParcelaEmAberto = concluidos.filter(p => financeiro(p).emAberto > 0.009).slice(0, n).map(p => ({ id: p.id, codigo: p.codigo, cliente: p.cliente, emAberto: financeiro(p).emAberto }));
+      }
+      return { dados: out, ids };
+    },
+  },
+};
+
+const listaFerramentas = escopos => Object.entries(FERRAMENTAS).filter(([, f]) => escopos.includes(f.escopo)).map(([nome, f]) => ({
+  name: nome, description: f.descricao, inputSchema: esquemaJSON(f.esquema),
+  annotations: { readOnlyHint: f.escopo === "leitura", destructiveHint: false, openWorldHint: false },
+}));
+
+// ─── rota ────────────────────────────────────────────────────────────────────
+export default async function handler(req) {
+  if (req.method !== "POST") return json({ erro: "Use POST (MCP Streamable HTTP)." }, 405, { Allow: "POST" });
+  if (!SUPABASE_URL || !temChaveServico()) return json({ erro: "API indisponível: falta configurar o servidor." }, 503);
+  const ip = ipDe(req), inicio = Date.now();
+
+  const chave = await autenticar(req);
+  if (!chave) {
+    await registrar(req, "api_negado", { origem: "api_claude" });
+    await auditar({ ferramenta: "(autenticação)", resultado: "negado", ip, erro: "chave ausente ou inválida" });
+    return json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Não autorizado." } }, 401);
+  }
+  const tam = Number(req.headers.get("content-length") || 0);
+  if (tam > MAX_CORPO) return rpcErro(null, -32600, "Requisição grande demais.", 413);
+  let msg;
+  try { const txt = await req.text(); if (txt.length > MAX_CORPO) return rpcErro(null, -32600, "Requisição grande demais.", 413); msg = JSON.parse(txt); }
+  catch { return rpcErro(null, -32700, "JSON inválido.", 400); }
+  if (Array.isArray(msg) || !msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return rpcErro(msg?.id, -32600, "Requisição inválida.", 400);
+  const { id, method, params } = msg;
+  if (id === undefined) return new Response(null, { status: 202 }); // notificação (ex.: notifications/initialized)
+
+  try {
+    if (!(await apiLigada())) return rpcErro(id, -32002, "A API do Claude está desligada em Configurações.", 503);
+    if (method === "initialize") {
+      const pedida = params?.protocolVersion;
+      return rpcOk(id, { protocolVersion: VERSOES.includes(pedida) ? pedida : VERSOES[0], capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "wm-engenharia", title: "WM Engenharia", version: "1.0.0" },
+        instructions: "Ferramentas do sistema da WM Engenharia (projetos, contratos, parcelas, pendências). Só leitura nesta etapa. Valores em reais. Nunca invente dados: se uma ferramenta não encontrar, diga isso." });
+    }
+    if (method === "ping") return rpcOk(id, {});
+    if (method === "tools/list") return rpcOk(id, { tools: listaFerramentas(chave.escopos) });
+    if (method !== "tools/call") return rpcErro(id, -32601, "Método não suportado.");
+
+    const nome = String(params?.name || ""), f = Object.prototype.hasOwnProperty.call(FERRAMENTAS, nome) ? FERRAMENTAS[nome] : null;
+    if (!f || !chave.escopos.includes(f.escopo)) {
+      await auditar({ chave: chave.id, ferramenta: nome || "(vazia)", resultado: "negado", ip, erro: f ? "fora do escopo da chave" : "ferramenta inexistente", parametros: params?.arguments });
+      return rpcErro(id, -32602, "Ferramenta inexistente ou não permitida para esta chave.");
+    }
+    if (!(await dentroDoLimite(chave.id))) {
+      await auditar({ chave: chave.id, ferramenta: nome, escopo: f.escopo, resultado: "limite", ip, parametros: params?.arguments });
+      await registrar(req, "limite_excedido", { origem: "api_claude", chave: chave.id });
+      return rpcOk(id, { content: [{ type: "text", text: "Limite de requisições atingido. Tente de novo em 1 minuto." }], isError: true });
+    }
+    let args;
+    try { args = validar(f.esquema, params?.arguments); }
+    catch (e) {
+      await auditar({ chave: chave.id, ferramenta: nome, escopo: f.escopo, resultado: "erro", ip, erro: e.message, parametros: params?.arguments, duracao: Date.now() - inicio });
+      return rpcOk(id, { content: [{ type: "text", text: e.message }], isError: true });
+    }
+    let r;
+    try { r = await f.rodar(args); }
+    catch (e) {
+      const m = /^banco /.test(e.message) ? "Erro ao consultar o banco de dados." : e.message;
+      await auditar({ chave: chave.id, ferramenta: nome, escopo: f.escopo, resultado: "erro", ip, erro: e.message, parametros: args, duracao: Date.now() - inicio });
+      return rpcOk(id, { content: [{ type: "text", text: m }], isError: true });
+    }
+    // sem auditoria, sem resposta: os dados só saem se o registro foi gravado
+    const ok = await auditar({ chave: chave.id, ferramenta: nome, escopo: f.escopo, resultado: "ok", ip, parametros: args, ids: r.ids, itens: (r.ids || []).length, duracao: Date.now() - inicio });
+    if (!ok) return rpcOk(id, { content: [{ type: "text", text: "Auditoria indisponível; por segurança, nenhum dado foi enviado. Verifique se o SQL api_claude.sql foi rodado." }], isError: true });
+    return rpcOk(id, { content: [{ type: "text", text: JSON.stringify(r.dados) }], structuredContent: r.dados, isError: false });
+  } catch {
+    return rpcErro(id, -32603, "Erro interno.");
+  }
+}
