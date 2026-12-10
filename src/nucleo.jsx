@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import {  lembrarLogin } from "./supabase.js";
+import { lembrarLogin, supabase } from "./supabase.js";
+import { lerRaizProjetos } from "./fluxo/drive.js";
 
 import { GOOGLE_CLIENT_ID } from "./google/config.js";
 export { GOOGLE_CLIENT_ID };
@@ -606,7 +607,9 @@ export function useGoogleDrive() {
     setCarregando(true);setErro(null);
     try {
       const out=[];
-      const rAnos=await window.gapi.client.drive.files.list({q:`'${DRIVE_ROOT_ID}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`,fields:"files(id,name)",pageSize:20});
+      const raiz=await lerRaizProjetos(supabase, DRIVE_ROOT_ID);
+      if(!/^[A-Za-z0-9_-]{15,}$/.test(raiz)) throw new Error("ID da pasta principal inválido.");
+      const rAnos=await window.gapi.client.drive.files.list({q:`'${raiz}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`,fields:"files(id,name)",pageSize:20});
       for(const a of (rAnos.result.files||[])){
         const rP=await window.gapi.client.drive.files.list({q:`'${a.id}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`,fields:"files(id,name,webViewLink)",pageSize:200});
         for(const p of (rP.result.files||[])){ const x=parsePastaDrive(p.name,p.webViewLink||""); if(x) out.push(x); }
@@ -626,7 +629,7 @@ export function useGoogleDrive() {
   const conectarEscrita = useCallback(()=>new Promise((res,rej)=>{
     if(!tokenClient){ rej(new Error("Google Drive ainda carregando, tente de novo em instantes")); return; }
     pendRef.current={res,rej};
-    tokenClient.requestAccessToken({prompt: podeGravar()?"":"consent"});
+    tokenClient.requestAccessToken({prompt: podeGravar()?"":"select_account consent"});
   }),[tokenClient,podeGravar]);
 
   return {gapiReady,gisReady,logado,carregando,erro,login,logout,buscarProjetos,podeGravar,conectarEscrita};

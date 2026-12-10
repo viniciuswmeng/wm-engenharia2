@@ -3,6 +3,7 @@
 // Roda a partir de um clique de um gestor; o sistema lembra na primeira entrada de cada semana.
 import { supabase } from "../supabase.js";
 import { DRIVE_ROOT_ID } from "../nucleo.jsx";
+import { lerRaizProjetos } from "../fluxo/drive.js";
 import { ESCOPO_DRIVE, drive, obterToken } from "../google/googleApi.js";
 import { configSistema } from "./dados.js";
 import { inicioSemana } from "./semana.js";
@@ -50,7 +51,7 @@ export async function fazerBackupNoDrive(usuarioAtual, onEtapa = () => {}) {
   const dados = await gerarBackup();
   onEtapa("Enviando para o Drive…");
   let pasta;
-  try { pasta = await drive.garantirPasta(token, PASTA_BACKUP, DRIVE_ROOT_ID); }
+  try { pasta = await drive.garantirPasta(token, PASTA_BACKUP, await lerRaizProjetos(supabase, DRIVE_ROOT_ID)); }
   catch { pasta = await drive.garantirPasta(token, PASTA_BACKUP); } // sem acesso à pasta da WM: usa o Meu Drive
   const hoje = new Date();
   const nome = `Backup Sistema WM - ${hoje.toISOString().slice(0, 10)} ${String(hoje.getHours()).padStart(2, "0")}h${String(hoje.getMinutes()).padStart(2, "0")}.json`;

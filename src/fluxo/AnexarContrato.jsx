@@ -5,7 +5,7 @@
 // o projeto (aguardando assinatura) e o portal do cliente com o contrato esperando a assinatura do cliente e de um sócio.
 import { CabecalhoModal } from "../ui/ds.jsx";
 import { useState, useEffect, useMemo, useRef } from "react";
-import { listarPastas, criarPasta, enviarArquivo, criarObraAutomatica } from "./drive.js";
+import { listarPastas, criarPasta, enviarArquivo, criarObraAutomatica, idDoLink, lerRaizProjetos, salvarRaizProjetos, verificarPasta, contaDrive } from "./drive.js";
 import { portal } from "../supabase.js";
 import { EMAIL_OK, criarELiberar } from "../portal/assinaturaDados.js";
 import {
@@ -40,6 +40,10 @@ export default function AnexarContrato({ contrato, drive, driveRaizId, projetos,
   const [codigoEditado, setCodigoEditado] = useState(!!fluxoAnt.projetoId);
   const [conectado, setConectado] = useState(() => drive.podeGravar?.() || false);
   const [drv, setDrv] = useState({ carregando:false, erro:"", raiz:[], anoPasta:null, pastasAno:[], existente:null });
+  const [raizId, setRaizId] = useState(driveRaizId);
+  const [raizProblema, setRaizProblema] = useState(null); // { motivo, conta, nome }
+  const [novaRaiz, setNovaRaiz] = useState("");
+  useEffect(() => { let v = true; lerRaizProjetos(supabase, driveRaizId).then(id => { if (v) setRaizId(id); }); return () => { v = false; }; }, [supabase, driveRaizId]);
   const [usarExistente, setUsarExistente] = useState(true);
   const [nomeNova, setNomeNova] = useState("");
   const [passos, setPassos] = useState([]);
@@ -55,14 +59,21 @@ export default function AnexarContrato({ contrato, drive, driveRaizId, projetos,
     (async () => {
       setDrv(d => ({ ...d, carregando:true, erro:"" }));
       try {
-        const raiz = await listarPastas(driveRaizId);
+        setRaizProblema(null);
+        const chk = await verificarPasta(raizId);
+        if (!chk.ok) {
+          const conta = await contaDrive();
+          if (vivo) { setRaizProblema({ ...chk, conta }); setDrv(d => ({ ...d, carregando:false, erro:"A pasta principal de projetos no Google Drive não está acessível." })); }
+          return;
+        }
+        const raiz = await listarPastas(raizId);
         const anoP = pastaDoAno(raiz, ano);
         const pastasAno = anoP ? await listarPastas(anoP.id) : [];
         if (vivo) setDrv({ carregando:false, erro:"", raiz, anoPasta:anoP, pastasAno, existente:null });
       } catch (e) { if (vivo) setDrv(d => ({ ...d, carregando:false, erro:e.message })); }
     })();
     return () => { vivo = false; };
-  }, [conectado, ano, driveRaizId]);
+  }, [conectado, ano, raizId]);
 
   const existente = useMemo(() => pastaDoCliente(drv.pastasAno, cliente), [drv.pastasAno, cliente]);
   const usandoExistente = !!existente && usarExistente;
@@ -106,7 +117,7 @@ export default function AnexarContrato({ contrato, drive, driveRaizId, projetos,
         marca(1, "rodando", "Pasta do projeto no Google Drive");
         if (!r.pasta) {
           let anoP = drv.anoPasta;
-          if (!anoP) anoP = await criarPasta(String(ano), driveRaizId);
+          if (!anoP) anoP = await criarPasta(String(ano), raizId);
           let pasta = usandoExistente ? existente : (drv.pastasAno.find(p => p.name.trim() === nomeNova.trim()) || null);
           if (!pasta) pasta = await criarPasta(nomeNova.trim(), anoP.id);
           r.pasta = { id:pasta.id, nome:pasta.name, url:pasta.webViewLink || `https://drive.google.com/drive/folders/${pasta.id}` };
@@ -173,7 +184,7 @@ export default function AnexarContrato({ contrato, drive, driveRaizId, projetos,
       if (r.pasta) marca(0, "ok", "Pasta do projeto no Google Drive", r.pasta.nome);
       else {
       let anoP = drv.anoPasta;
-      if (!anoP) anoP = await criarPasta(String(ano), driveRaizId);
+      if (!anoP) anoP = await criarPasta(String(ano), raizId);
       let pasta = usandoExistente ? existente : (drv.pastasAno.find(p => p.name.trim() === nomeNova.trim()) || null);
       if (!pasta) pasta = await criarPasta(nomeNova.trim(), anoP.id);
       r.pasta = { id:pasta.id, nome:pasta.name, url:pasta.webViewLink || `https://drive.google.com/drive/folders/${pasta.id}` };
@@ -306,6 +317,26 @@ export default function AnexarContrato({ contrato, drive, driveRaizId, projetos,
                   <span style={{ fontSize:12, color:K.sub }}>O Google vai pedir permissão para o sistema criar pastas e salvar arquivos.</span>
                 </div>
               ) : drv.carregando ? <div style={{ fontSize:13, color:K.sub }}>⏳ Lendo as pastas do Drive…</div>
+                : raizProblema ? (
+                  <div role="alert" style={{ fontSize:13, color:"#7f1d1d", background:"#fff1f2", border:"1px solid #fecdd3", borderRadius:10, padding:"10px 12px", display:"grid", gap:8 }}>
+                    <b>{raizProblema.motivo === "lixeira" ? `A pasta principal de projetos ("${raizProblema.nome}") está na lixeira do Google Drive.` : raizProblema.motivo === "sem_permissao" ? `A conta conectada só pode ver a pasta "${raizProblema.nome}", sem permissão para criar pastas dentro dela.` : "A pasta principal de projetos não foi encontrada no Google Drive conectado."}</b>
+                    <span>Drive conectado com a conta <b>{raizProblema.conta || "(desconhecida)"}</b>. Ou essa conta não tem acesso à pasta, ou a pasta foi apagada/movida.</span>
+                    <span>Resolva de um destes jeitos:</span>
+                    <ol style={{ margin:0, paddingLeft:18, lineHeight:1.6 }}>
+                      <li>Conecte o Google Drive com a conta da WM que é dona da pasta de projetos (botão abaixo) <b>ou</b> compartilhe a pasta com {raizProblema.conta || "essa conta"} como Editor.</li>
+                      <li>Ou cole aqui o link da pasta principal de projetos (a que contém as pastas 2025, 2026…):</li>
+                    </ol>
+                    <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>
+                      <input value={novaRaiz} onChange={e => setNovaRaiz(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" aria-label="Link da pasta principal de projetos" style={{ flex:"1 1 260px", minWidth:0, border:"1px solid #d9e2ee", borderRadius:8, padding:"7px 9px", fontSize:13 }} />
+                      <button type="button" onClick={async () => {
+                        const id = idDoLink(novaRaiz); if (!id) { window.alert("Link de pasta do Google Drive inválido."); return; }
+                        try { const chk = await verificarPasta(id); if (!chk.ok) { window.alert(chk.motivo === "nao_encontrada" ? "Essa pasta também não está acessível com a conta conectada." : chk.motivo === "lixeira" ? "Essa pasta está na lixeira." : "Sem permissão para criar pastas dentro dela."); return; }
+                          await salvarRaizProjetos(supabase, id, chk.nome); setNovaRaiz(""); setRaizId(id); }
+                        catch (e) { window.alert(e.message); }
+                      }} style={{ ...btn(K.azulM, "#fff"), padding:"6px 12px" }}>Usar esta pasta</button>
+                      <button type="button" onClick={() => { drive.logout?.(); setConectado(false); setRaizProblema(null); setDrv(d => ({ ...d, erro:"" })); }} style={{ ...btn("#fff", K.azulM), padding:"6px 12px" }}>Conectar com outra conta</button>
+                    </div>
+                  </div>)
                 : drv.erro ? <div style={{ fontSize:13, color:K.verm }}>{drv.erro} <button onClick={() => { setConectado(false); setDrv(d => ({ ...d, erro:"" })); }} style={{ ...btn("#fff", K.azulM), padding:"4px 10px", marginLeft:6 }}>Tentar de novo</button></div>
                 : (
                   <div style={{ display:"flex", flexDirection:"column", gap:8, fontSize:13 }}>

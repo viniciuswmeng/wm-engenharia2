@@ -78,3 +78,32 @@ export function criarObraAutomatica(cfg, espera = 40000) {
   });
 }
 
+
+// ── Pasta principal de projetos (raiz → ano → projeto) ───────────────────────
+// O ID fica salvo em Configurações (config_sistema "drive_raiz_projetos"); sem ele, vale o padrão do código.
+export function idDoLink(txt) {
+  const s = String(txt || "").trim();
+  const m = s.match(/\/folders\/([A-Za-z0-9_-]{15,})/) || s.match(/[?&]id=([A-Za-z0-9_-]{15,})/) || s.match(/^([A-Za-z0-9_-]{15,})$/);
+  return m ? m[1] : "";
+}
+export async function lerRaizProjetos(supabase, padrao) {
+  try { const { data } = await supabase.from("config_sistema").select("valor").eq("chave", "drive_raiz_projetos").maybeSingle(); return data?.valor?.id || padrao; }
+  catch { return padrao; }
+}
+export async function salvarRaizProjetos(supabase, id, nome) {
+  const { error } = await supabase.from("config_sistema").upsert({ chave: "drive_raiz_projetos", valor: { id, nome: String(nome || "").slice(0, 120) }, atualizado_em: new Date().toISOString() });
+  if (error) throw new Error("Não foi possível salvar a pasta principal: " + error.message);
+}
+// Confere se a conta conectada enxerga a pasta e pode criar pastas dentro dela
+export async function verificarPasta(id) {
+  const r = await fetch(`${API}/files/${encodeURIComponent(id)}?fields=id,name,trashed,capabilities(canAddChildren)&supportsAllDrives=true`, { headers: { Authorization: "Bearer " + token() } });
+  const corpo = await r.json().catch(() => ({}));
+  if (r.status === 404) return { ok: false, motivo: "nao_encontrada" };
+  if (!r.ok) throw new Error("Google Drive: " + (corpo?.error?.message || `HTTP ${r.status}`));
+  if (corpo.trashed) return { ok: false, motivo: "lixeira", nome: corpo.name };
+  if (corpo.capabilities && corpo.capabilities.canAddChildren === false) return { ok: false, motivo: "sem_permissao", nome: corpo.name };
+  return { ok: true, nome: corpo.name };
+}
+export async function contaDrive() {
+  try { const r = await chamar(`${API}/about?fields=user(emailAddress,displayName)`); return r.user?.emailAddress || ""; } catch { return ""; }
+}
