@@ -11,7 +11,7 @@ import { lerQiBuilder } from "./qibuilder.js";
 import { ORIGENS, calcularEstimativa, fmtN, fmtP, fmtR, novaEstimativa } from "./calculo.js";
 import { precosBase } from "./dados.js";
 import RelatorioEstimativa from "./RelatorioEstimativa.jsx";
-import { exportarEstimativaExcel } from "../excel.js";
+import { exportarEstimativaExcel, exportarQuantitativosExcel } from "../excel.js";
 
 const K = { mar: "#0a2557", azul: "#1565d8", tx: "#0f1f3d", sub: "#6b7a90", borda: "#e6ecf4", fundo: "#f3f6fb" };
 const inp = { width: "100%", boxSizing: "border-box", border: `1px solid ${K.borda}`, borderRadius: 10, padding: "9px 11px", fontSize: 13.5, fontFamily: "inherit", color: K.tx, background: "#fff", outline: "none" };
@@ -199,7 +199,8 @@ export function EstimativaInstalacoes({ projetos = [], usuarioAtual }) {
   const [msg, setMsg] = useState(null);
   const [modal, setModal] = useState(null);
   const [arrastando, setArrastando] = useState(false);
-  const [opcoesPdf, setOpcoesPdf] = useState({ detalhar: true, referencias: true, responsavel: usuarioAtual?.nome || "", conclusao: "" });
+  const [menuExcel, setMenuExcel] = useState(false);
+  const [opcoesPdf, setOpcoesPdf] = useState({ semValores: false, detalhar: true, referencias: true, responsavel: usuarioAtual?.nome || "", conclusao: "" });
   const arquivoRef = useRef(null);
 
   useEffect(() => { let vivo = true; precosBase.listar().then(b => { if (vivo) setBase(b); }).catch(() => {}); return () => { vivo = false; }; }, []);
@@ -228,8 +229,12 @@ export function EstimativaInstalacoes({ projetos = [], usuarioAtual }) {
     });
     setModal(null); avisar(`“${descricao}” adicionado em ${sistema}.`);
   };
-  async function exportarExcel() {
-    try { await exportarEstimativaExcel(est, r, nomeArquivoPdf("Estimativa_Instalacoes_WM", est.info.projeto || est.info.cliente)); avisar("Planilha Excel gerada."); }
+  async function exportarExcel(semValores) {
+    setMenuExcel(false);
+    try {
+      if (semValores) { await exportarQuantitativosExcel(est, r, nomeArquivoPdf("Quantitativos_Instalacoes_WM", est.info.projeto || est.info.cliente)); avisar("Planilha de quantitativos (sem valores) gerada."); }
+      else { await exportarEstimativaExcel(est, r, nomeArquivoPdf("Estimativa_Instalacoes_WM", est.info.projeto || est.info.cliente)); avisar("Planilha Excel gerada."); }
+    }
     catch (e) { avisar(e.message || "Não foi possível gerar o Excel.", false); }
   }
 
@@ -278,6 +283,8 @@ export function EstimativaInstalacoes({ projetos = [], usuarioAtual }) {
     const d = r.porDisciplina.filter(x => x.total > 0).map(x => `${x.disciplina.toLowerCase()} ${fmtR(x.total)}`).join(" e ");
     return `O custo estimado das instalações é de ${fmtR(r.total)}${d ? ` (${d}${Number(est.params.bdi) > 0 ? ", antes do BDI" : ""})` : ""}, considerando ${est.params.somenteMaterial ? "apenas os materiais" : "material e mão de obra"} com preços de referência SINAPI ${REFERENCIA.uf} ${REFERENCIA.mes}.`;
   };
+  const sugerirQ = () => `Lista de quantitativos com ${r.linhas.filter(x => x.incluso).length} itens da lista de materiais do projeto, organizada por sistema. Quantidades sujeitas a conferência em obra.`;
+  const sugestao = so => (so ? sugerirQ() : sugerir());
   const tem = est.listas.length > 0;
   const maxSist = Math.max(1, ...r.porSistema.filter(s => s.incluso).map(s => s.total));
 
@@ -287,7 +294,19 @@ export function EstimativaInstalacoes({ projetos = [], usuarioAtual }) {
         <button onClick={novo} style={btn("sec")}>Nova</button>
         <button onClick={() => setModal("salvas")} style={btn("sec")}><Icone nome="pasta" tam={16} />Abrir salva</button>
         <button onClick={salvar} disabled={salvando || !tem} style={btn("sec", { opacity: salvando || !tem ? 0.6 : 1 })}><Icone nome="salvar" tam={16} />{salvando ? "Salvando…" : "Salvar"}</button>
-        <button onClick={exportarExcel} disabled={!tem} title="Baixar a estimativa em Excel (.xlsx)" style={btn("sec", { opacity: tem ? 1 : 0.55, cursor: tem ? "pointer" : "not-allowed" })}><Icone nome="grafico" tam={16} />Exportar Excel</button>
+        <span style={{ position: "relative" }}>
+          <button onClick={() => setMenuExcel(m => !m)} disabled={!tem} aria-expanded={menuExcel} title="Baixar em Excel (.xlsx)" style={btn("sec", { opacity: tem ? 1 : 0.55, cursor: tem ? "pointer" : "not-allowed" })}><Icone nome="grafico" tam={16} />Exportar Excel ▾</button>
+          {menuExcel && (
+            <span role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 20, background: "#fff", border: `1px solid ${K.borda}`, borderRadius: 12, boxShadow: "0 12px 30px rgba(15,31,61,.15)", padding: 6, display: "grid", gap: 2, minWidth: 250 }}>
+              {[[false, "Com valores", "Quantitativos, preços SINAPI e totais"], [true, "Só quantitativos", "Lista de materiais sem nenhum valor"]].map(([sv, t, d]) => (
+                <button key={t} role="menuitem" onClick={() => exportarExcel(sv)} style={{ border: 0, background: "none", textAlign: "left", padding: "8px 10px", borderRadius: 8, cursor: "pointer", fontFamily: "inherit" }}
+                  onMouseEnter={e => { e.currentTarget.style.background = "#f1f5fb"; }} onMouseLeave={e => { e.currentTarget.style.background = "none"; }}>
+                  <b style={{ fontSize: 13.5, color: K.tx }}>{t}</b><br /><span style={{ fontSize: 12, color: K.sub }}>{d}</span>
+                </button>
+              ))}
+            </span>
+          )}
+        </span>
         <button onClick={() => { setOpcoesPdf(o => ({ ...o, conclusao: o.conclusao || sugerir() })); setModal("pdf"); }} disabled={!tem} style={btn("pri", { opacity: tem ? 1 : 0.55, cursor: tem ? "pointer" : "not-allowed" })}><Icone nome="documento" tam={16} />Gerar PDF</button>
       </div>
 
@@ -400,20 +419,21 @@ export function EstimativaInstalacoes({ projetos = [], usuarioAtual }) {
       {modal === "salvas" && <ModalSalvas onAbrir={abrir} onFechar={() => setModal(null)} />}
       {modal === "pdf" && (
         <ModalImpressao titulo="Estimativa de instalações" voltar="Voltar à estimativa" onFechar={() => setModal(null)}
-          nomeArquivo={nomeArquivoPdf("Estimativa_Instalacoes_WM", est.info.projeto || est.info.cliente)}
+          nomeArquivo={nomeArquivoPdf(opcoesPdf.semValores ? "Quantitativos_Instalacoes_WM" : "Estimativa_Instalacoes_WM", est.info.projeto || est.info.cliente)}
           opcoes={<>
             <div><label style={lbl}>Responsável</label><input value={opcoesPdf.responsavel} onChange={e => setOpcoesPdf(o => ({ ...o, responsavel: e.target.value }))} style={inp} /></div>
-            {[["detalhar", "Detalhar itens", "Lista de materiais por sistema com unitário e total."], ["referencias", "Mostrar códigos SINAPI", "Coluna com a composição usada em cada item."]].map(([k, t, s]) => (
+            {[["semValores", "Só quantitativos (sem valores)", "Lista de materiais com quantidades e unidades, sem nenhum preço."], ...(opcoesPdf.semValores ? [] : [["detalhar", "Detalhar itens", "Lista de materiais por sistema com unitário e total."], ["referencias", "Mostrar códigos SINAPI", "Coluna com a composição usada em cada item."]])].map(([k, t, s]) => (
               <label key={k} style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer", fontSize: 13.5, color: K.tx }}>
-                <input type="checkbox" checked={opcoesPdf[k]} onChange={e => setOpcoesPdf(o => ({ ...o, [k]: e.target.checked }))} style={{ width: 17, height: 17, accentColor: K.azul, marginTop: 1 }} />
+                <input type="checkbox" checked={opcoesPdf[k]} onChange={e => { const v = e.target.checked; setOpcoesPdf(o => ({ ...o, [k]: v, ...(k === "semValores" && (!o.conclusao || o.conclusao === sugestao(!v)) ? { conclusao: sugestao(v) } : {}) })); }} style={{ width: 17, height: 17, accentColor: K.azul, marginTop: 1 }} />
                 <span><b>{t}</b><br /><span style={{ fontSize: 12.5, color: K.sub }}>{s}</span></span>
               </label>
             ))}
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                 <label style={lbl}>Considerações</label>
-                <button onClick={() => setOpcoesPdf(o => ({ ...o, conclusao: sugerir() }))} style={{ border: "none", background: "none", color: K.azul, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Sugerir texto</button>
+                <button onClick={() => setOpcoesPdf(o => ({ ...o, conclusao: sugestao(o.semValores) }))} style={{ border: "none", background: "none", color: K.azul, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Sugerir texto</button>
               </div>
+              {opcoesPdf.semValores && /R\$|\d+,\d{2}\b/.test(opcoesPdf.conclusao || "") && <div style={{ fontSize: 12, color: "#b45309", marginBottom: 4 }}>⚠ As considerações parecem ter valores em R$. Revise o texto antes de gerar o PDF sem valores.</div>}
               <textarea value={opcoesPdf.conclusao} onChange={e => setOpcoesPdf(o => ({ ...o, conclusao: e.target.value }))} rows={6} style={{ ...inp, resize: "vertical", lineHeight: 1.5, fontSize: 13 }} />
             </div>
           </>}>

@@ -1,6 +1,6 @@
 // Projeto → Portal do cliente: progresso de cada disciplina mostrado ao cliente.
 // Vem do checklist da obra (quando ligado) e pode ser ajustado aqui; disciplina entregue = 100%.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { portal } from "../supabase.js";
 import { DISCIPLINAS_CB, listaDisciplinas } from "../nucleo.jsx";
 
@@ -12,25 +12,38 @@ export default function ProgressoDisciplinas({ projeto, onGeral, onMapa }) {
   listaDisciplinas(projeto).forEach(d => { const a = linhas.find(x => x.id === d.id); if (!a) linhas.push({ ...d }); else if (d.entregue && !a.entregue) a.entregue = d.entregue; });
   const [mapa, setMapa] = useState(projeto.progressoDisciplinas || {});
   const [msg, setMsg] = useState(null);
-  const tempo = useRef(null);
+  const tempo = useRef(null), pendente = useRef(null), limpaMsg = useRef(null);
+  const valorDe = (l, m) => (l.entregue ? 100 : Number(m[l.id]) || 0);
+  const mediaDe = m => (linhas.length ? Math.round(linhas.reduce((a, l) => a + valorDe(l, m), 0) / linhas.length) : 0);
+  // grava disciplinas + média geral juntos (e atualiza o sistema na hora)
+  async function gravar(m) {
+    pendente.current = null;
+    const pct = mediaDe(m);
+    setMsg({ ok: true, t: "Salvando…" }); clearTimeout(limpaMsg.current);
+    try {
+      if (window.WMObras?.salvarProgressoPortal) await window.WMObras.salvarProgressoPortal(projeto.id, m, pct);
+      else await portal.salvarProgressoDisciplinas(projeto.id, m);
+      setMsg({ ok: true, t: "Salvo ✓" }); limpaMsg.current = setTimeout(() => setMsg(null), 2500);
+    } catch (e) { setMsg({ ok: false, t: "Não salvou: " + (e?.message || e) }); }
+  }
+  // fechou a janela antes de salvar: salva o que faltava
+  useEffect(() => () => { clearTimeout(tempo.current); if (pendente.current) gravar(pendente.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!linhas.length) return null;
-  const valor = l => (l.entregue ? 100 : Number(mapa[l.id]) || 0);
+  const valor = l => valorDe(l, mapa);
   function mudar(id, v) {
     const n = { ...mapa, [id]: v };
-    setMapa(n); onMapa?.(n);
+    setMapa(n); onMapa?.(n); onGeral?.(mediaDe(n));
+    pendente.current = n;
     clearTimeout(tempo.current);
-    tempo.current = setTimeout(() => {
-      portal.salvarProgressoDisciplinas(projeto.id, n).then(() => setMsg({ ok: true, t: "Salvo" })).catch(e => setMsg({ ok: false, t: e.message }));
-      setTimeout(() => setMsg(null), 2500);
-    }, 600);
+    tempo.current = setTimeout(() => gravar(n), 500);
   }
-  const media = Math.round(linhas.reduce((a, l) => a + valor(l), 0) / linhas.length);
+  const media = mediaDe(mapa);
   return (
     <div style={{ display: "grid", gap: 8, marginTop: 4 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <label style={{ fontSize: 12, fontWeight: 600, color: K.tx, flex: 1 }}>Progresso por disciplina <span style={{ fontWeight: 400, color: K.sub }}>(o checklist da obra atualiza sozinho)</span></label>
         {msg && <span style={{ fontSize: 11.5, fontWeight: 600, color: msg.ok ? K.verde : "#be123c" }}>{msg.t}</span>}
-        {onGeral && <button type="button" onClick={() => onGeral(media)} style={{ border: "none", background: "none", color: K.azul, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Usar a média no geral ({media}%)</button>}
+        <span style={{ fontSize: 12, fontWeight: 700, color: K.azul }}>Geral: {media}% <span style={{ fontWeight: 400, color: K.sub }}>(média automática)</span></span>
       </div>
       {linhas.map(l => (
         <div key={l.id} style={{ display: "grid", gridTemplateColumns: "170px 1fr 46px", gap: 10, alignItems: "center" }}>

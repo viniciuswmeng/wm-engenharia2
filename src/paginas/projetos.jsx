@@ -9,7 +9,7 @@ import EnviarPortalWhatsApp from "../portal/EnviarPortalWhatsApp.jsx";
 import ApresentacaoInteriores from "../portal/ApresentacaoInteriores.jsx";
 import DocumentosAssinatura from "../portal/DocumentosAssinatura.jsx";
 import { temInteriores } from "../portal/apresentacaoDados.js";
-import { Badge, Btn, C, Card, DISCIPLINAS_CB, InpC, STATUS_CONFIG, SelC, TIPOS, TipoBadge, calcStatusAuto, diasAte, estaAtrasado, fmt, fmtData, resumoEntregas, obrasProgressoListeners, statusN } from "../nucleo.jsx";
+import { Badge, Btn, C, Card, DISCIPLINAS_CB, InpC, STATUS_CONFIG, SelC, TIPOS, TipoBadge, calcStatusAuto, listaDisciplinas, diasAte, estaAtrasado, fmt, fmtData, resumoEntregas, obrasProgressoListeners, statusN } from "../nucleo.jsx";
 
 export function PainelDrive({drive,projetosExistentes,onImportar}){
   const [pastasNovo,setPN]=useState([]);
@@ -875,7 +875,9 @@ export function ModalProjeto({projeto,onClose,onSave,onExcluir,modo,usuarios=[],
                   <span style={{fontSize:13,fontWeight:800,color:C.azulMedio}}>{form.progresso||0}%</span>
                 </div>
                 <input type="range" min="0" max="100" step="5" value={form.progresso||0} onChange={e=>s("progresso",parseInt(e.target.value))}
+                  disabled={!!(form.id && listaDisciplinas(form).length)} title={form.id && listaDisciplinas(form).length ? "Calculado automaticamente pela média das disciplinas abaixo" : undefined}
                   style={{width:"100%",accentColor:C.azulMedio}}/>
+                {form.id && listaDisciplinas(form).length>0 && <div style={{fontSize:11,color:C.cinzaClaro,marginTop:2}}>Calculado automaticamente pela média das disciplinas abaixo e salvo na hora.</div>}
                 <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:C.cinzaClaro,marginTop:2}}>
                   <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
                 </div>

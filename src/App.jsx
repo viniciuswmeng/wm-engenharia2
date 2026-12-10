@@ -320,6 +320,23 @@ export default function App(){
           if (error) throw error;
         } catch (e) { console.error("Erro ao atualizar progresso pela obra:", e); }
       },
+      // Portal do cliente: progresso por disciplina + progresso geral (média) salvos juntos e já refletidos no sistema
+      salvarProgressoPortal: async (id, mapa, pct) => {
+        const p = (projetosRef.current || []).find(x => x.id === id);
+        const progresso = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+        const limpo = {}; Object.entries(mapa || {}).slice(0, 30).forEach(([k, v]) => { if (/^[A-Z]{1,4}$/.test(k)) limpo[k] = Math.max(0, Math.min(100, Math.round(Number(v) || 0))); });
+        const n = { ...(p || {}), progressoDisciplinas: limpo, progresso };
+        if (p && n.statusAuto && calcStatusAuto(n) === "CONCLUÍDO") n.status = "CONCLUÍDO";
+        const campos = { progresso_disciplinas: limpo, progresso, ...(p && n.status !== p.status ? { status: n.status } : {}) };
+        const { error } = await supabase.from('projetos').update(campos).eq('id', id);
+        if (error) {
+          if (/progresso_disciplinas|schema cache|column/i.test(error.message || '')) throw new Error('Falta rodar no Supabase o arquivo supabase/portal_disciplinas_ifc.sql.');
+          throw new Error(error.message);
+        }
+        projetosRef.current = (projetosRef.current || []).map(x => x.id === id ? { ...x, progressoDisciplinas: limpo, progresso, status: n.status ?? x.status } : x);
+        setProjetos(ps => ps.map(x => x.id === id ? { ...x, progressoDisciplinas: limpo, progresso, status: n.status ?? x.status } : x));
+        obrasProgressoListeners.forEach(fn => { try { fn(id, progresso); } catch { /* ignore */ } });
+      },
     };
     return () => { delete window.WMObras; };
   }, []);

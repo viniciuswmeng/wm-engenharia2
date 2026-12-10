@@ -10,7 +10,77 @@ const COR_DISC = { "Elétrico": "#d97706", "Hidrossanitário": "#0891b2" };
 const corDisc = d => COR_DISC[d] || D.azul;
 const LINHAS_POR_BLOCO = 24;
 
+// versão só com quantitativos (nenhum valor em R$)
+function RelatorioQuantitativos({ est, r, opcoes }) {
+  const sistemas = r.porSistema.filter(s => s.incluso && s.itens.length);
+  const discs = [...new Set(sistemas.map(s => s.disciplina))];
+  const titulo = discs.length > 1 ? "instalações elétricas e hidrossanitárias" : discs[0] === "Elétrico" ? "instalações elétricas" : "instalações hidrossanitárias";
+  const total = sistemas.reduce((a, s) => a + s.itens.length, 0);
+  const blocos = [
+    <div key="cab">
+      <div style={{ fontSize: 9.5, fontWeight: 800, color: D.azul, letterSpacing: 1.4 }}>LISTA DE QUANTITATIVOS · INSTALAÇÕES</div>
+      <h1 style={{ margin: "3px 0 2px", fontSize: 22, fontWeight: 800, color: D.mar, letterSpacing: -0.3, lineHeight: 1.15 }}>Quantitativos das {titulo}</h1>
+      <div style={{ fontSize: 11, color: D.sub }}>Lista de materiais extraída do projeto</div>
+      <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1.3fr 0.8fr 1fr", gap: "8px 14px", background: D.fundo, borderRadius: 8, padding: "10px 12px", marginTop: 12 }}>
+        {[["Cliente", est.info.cliente], ["Projeto", est.info.projeto], ["Emissão", new Date().toLocaleDateString("pt-BR")], ["Responsável", opcoes.responsavel]].map(([a, b]) => (
+          <div key={a}><div style={{ fontSize: 8.5, fontWeight: 700, color: D.sub, textTransform: "uppercase", letterSpacing: 0.6 }}>{a}</div><div style={{ fontSize: 11, fontWeight: 700, marginTop: 1 }}>{b || "—"}</div></div>
+        ))}
+        {est.info.obs && <div style={{ gridColumn: "1 / -1", fontSize: 10, color: D.sub, borderTop: `1px solid ${D.borda}`, paddingTop: 6 }}><b style={{ color: D.tx }}>Observação: </b>{est.info.obs}</div>}
+      </div>
+    </div>,
+    <div key="resumo">
+      <Titulo>Itens por sistema</Titulo>
+      <table style={{ width: "100%", borderCollapse: "collapse" }}>
+        <thead><tr><th style={{ ...th, textAlign: "left", borderTopLeftRadius: 6 }}>Disciplina / sistema</th><th style={{ ...th, borderTopRightRadius: 6 }}>Itens</th></tr></thead>
+        <tbody>
+          {discs.map(dsc => [
+            <tr key={dsc} style={{ background: "#eaf2fd" }}>
+              <td style={{ ...td, textAlign: "left", fontWeight: 800, color: D.mar }}><span style={{ display: "inline-block", width: 7, height: 7, borderRadius: 2, background: corDisc(dsc), marginRight: 6 }} />{dsc}</td>
+              <td style={{ ...td, fontWeight: 700 }}>{sistemas.filter(s => s.disciplina === dsc).reduce((a, s) => a + s.itens.length, 0)}</td>
+            </tr>,
+            ...sistemas.filter(s => s.disciplina === dsc).map(s => <tr key={s.chave}><td style={{ ...td, textAlign: "left", paddingLeft: 20 }}>{s.sistema}</td><td style={td}>{s.itens.length}</td></tr>),
+          ])}
+          <tr><td style={{ ...td, textAlign: "left", fontWeight: 800, borderTop: `1.5px solid ${D.mar}` }}>Total</td><td style={{ ...td, fontWeight: 800, color: D.mar, borderTop: `1.5px solid ${D.mar}` }}>{total}</td></tr>
+        </tbody>
+      </table>
+    </div>,
+  ];
+  if (opcoes.conclusao?.trim()) blocos.push(
+    <div key="cons"><Titulo>Considerações</Titulo>
+      <div style={{ fontSize: 10.5, lineHeight: 1.6, whiteSpace: "pre-wrap", background: D.fundo, borderLeft: `3px solid ${D.azul}`, borderRadius: "0 8px 8px 0", padding: "9px 12px" }}>{opcoes.conclusao.trim()}</div>
+    </div>);
+  blocos.push(
+    <div key="prem"><Titulo>Premissas</Titulo>
+      <ul style={{ margin: 0, paddingLeft: 16, fontSize: 9.5, color: D.sub, lineHeight: 1.65 }}>
+        <li>Quantitativos da lista de materiais exportada do QiBuilder ({est.listas.map(l => l.arquivo).join(", ")}).</li>
+        <li>Conexões de junta elástica já incluem os anéis; grelhas e vedações estão incluídas nas peças correspondentes.</li>
+        <li>Recomenda-se conferir as quantidades em obra e prever perdas conforme o método executivo.</li>
+      </ul>
+    </div>);
+  const POR = 30;
+  sistemas.forEach(s => {
+    for (let k = 0; k < s.itens.length; k += POR) {
+      const parte = s.itens.slice(k, k + POR);
+      blocos.push(
+        <div key={`q-${s.chave}-${k}`}>
+          {k === 0 ? <Titulo sub={`${s.disciplina} · ${s.itens.length} itens`}>{s.sistema}</Titulo> : <div style={{ fontSize: 9.5, color: D.sub, margin: "0 0 5px" }}>{s.sistema} (continuação)</div>}
+          <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+            <colgroup><col /><col style={{ width: 70 }} /><col style={{ width: 40 }} /></colgroup>
+            <thead><tr><th style={{ ...th, textAlign: "left" }}>Item</th><th style={th}>Qtd</th><th style={{ ...th, textAlign: "left" }}>Un</th></tr></thead>
+            <tbody>{parte.map((x, n) => (
+              <tr key={x.id} style={{ background: n % 2 ? "#f8fafd" : "#fff" }}>
+                <td style={{ ...td, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.descricao}{x.item ? <span style={{ color: D.sub }}> · {x.item}</span> : ""}</td>
+                <td style={{ ...td, fontWeight: 700 }}>{fmtN(x.qtd)}</td><td style={{ ...td, textAlign: "left" }}>{x.un}</td>
+              </tr>))}</tbody>
+          </table>
+        </div>);
+    }
+  });
+  return <PaginasTimbradas titulo="LISTA DE QUANTITATIVOS" blocos={blocos} chave={JSON.stringify(["q", est, opcoes])} />;
+}
+
 export default function RelatorioEstimativa({ est, r, opcoes }) {
+  if (opcoes.semValores) return <RelatorioQuantitativos est={est} r={r} opcoes={opcoes} />;
   const disciplinas = r.porDisciplina.filter(d => d.total > 0);
   const sistemas = r.porSistema.filter(s => s.incluso && s.itens.length);
   const titulo = disciplinas.length > 1 ? "instalações elétricas e hidrossanitárias" : disciplinas[0]?.disciplina === "Elétrico" ? "instalações elétricas" : "instalações hidrossanitárias";

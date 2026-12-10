@@ -237,6 +237,40 @@ export async function exportarEstimativaExcel(est, r, nome) {
   await salvar(wb, nome);
 }
 
+// ─── Estimativa de instalações: só quantitativos (sem nenhum valor) ───────────
+export async function exportarQuantitativosExcel(est, r, nome) {
+  const { wb, logo } = await novoLivro();
+  const sub = [est.info.projeto, est.info.cliente].filter(Boolean).join(" · ") || "Instalações elétricas e hidrossanitárias";
+  const itens = r.linhas.filter(x => x.incluso);
+  // ── Resumo
+  const wr = wb.addWorksheet("Resumo", { properties: { tabColor: { argb: W.mar } } });
+  const CR = 3;
+  wr.columns = [{ width: 38 }, { width: 22 }, { width: 12 }];
+  let l = cabecalho(wb, wr, logo, { titulo: "Lista de quantitativos das instalações", subtitulo: sub, colunas: CR });
+  l = blocoInfo(wr, l, [["Cliente", est.info.cliente], ["Projeto", est.info.projeto], ["Observação", est.info.obs], ["Emissão", new Date().toLocaleDateString("pt-BR")]], CR);
+  l = secao(wr, l, "Itens por sistema", CR);
+  const sist = r.porSistema.filter(s => s.incluso && s.itens.length);
+  let t = tabela(wr, l, { cabecalhos: ["Sistema", "Disciplina", "Itens"], formatos: { 2: "0" }, linhas: sist.map(s => [s.sistema, s.disciplina, s.itens.length]) });
+  l = linhaTotal(wr, t.proxima, ["Total de itens", "", itens.length], CR, { 2: "0" }, true);
+  rodape(wr, l + 1, CR, "Quantitativos extraídos da lista de materiais do projeto.");
+  configurarPagina(wr, { paisagem: false });
+  // ── Quantitativos
+  const wi = wb.addWorksheet("Quantitativos", { properties: { tabColor: { argb: W.azul } } });
+  const cab = ["Disciplina", "Sistema", "Grupo", "Descrição", "Especificação", "Qtd", "Un"];
+  const CI = cab.length;
+  wi.columns = [16, 26, 22, 48, 26, 12, 8].map(width => ({ width }));
+  l = cabecalho(wb, wi, logo, { titulo: "Lista de materiais (quantitativos)", subtitulo: sub, colunas: CI });
+  const linhaCab = l;
+  t = tabela(wi, l, { cabecalhos: cab, formatos: { 5: NUM }, alinhamentos: { 6: "center" },
+    linhas: itens.map(x => [x.disciplina, x.sistema, x.grupo || "", x.descricao, x.item || "", Number(x.qtd) || 0, x.un || ""]),
+    estiloLinha: row => { row.getCell(4).font = { name: FONTE, size: 10, bold: true, color: { argb: W.tx } }; } });
+  wi.autoFilter = { from: { row: linhaCab, column: 1 }, to: { row: t.fim, column: CI } };
+  rodape(wi, t.proxima + 1, CI);
+  configurarPagina(wi, { linhasRepetir: `${linhaCab}:${linhaCab}` });
+  wi.views = [{ state: "frozen", ySplit: linhaCab, showGridLines: false }];
+  await salvar(wb, nome);
+}
+
 // ─── Comparativo estrutural ───────────────────────────────────────────────────
 export async function exportarComparativoExcel(modelos, info, nome) {
   const { wb, logo } = await novoLivro();
