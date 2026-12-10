@@ -1,7 +1,7 @@
 ; Instalador do WM Engenharia (por usuário, sem precisar de administrador)
 Unicode true
 !define APP "WM Engenharia"
-!define VERSAO "1.0.6"
+!define VERSAO "1.0.7"
 Name "${APP}"
 OutFile "dist\WM-Engenharia-Instalador-${VERSAO}.exe"
 InstallDir "$LOCALAPPDATA\Programs\WM Engenharia"
@@ -10,7 +10,7 @@ SetCompressor /SOLID lzma
 Icon "icone.ico"
 UninstallIcon "icone.ico"
 BrandingText "WM Engenharia Integrada"
-VIProductVersion "1.0.6.0"
+VIProductVersion "1.0.7.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "CompanyName" "WM Engenharia Integrada"
 VIAddVersionKey "FileDescription" "Instalador do WM Engenharia"

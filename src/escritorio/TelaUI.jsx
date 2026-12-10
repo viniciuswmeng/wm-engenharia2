@@ -99,6 +99,7 @@ function Sala({ titulo, aviso, quadros, ehAnfitriao, tela, temTela, onSair, rotu
     <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 10px", flexWrap: "wrap", justifyContent: "center" }}>
       <button type="button" onClick={() => tela.alternarMic()} aria-pressed={tela.micLigado} style={tela.micLigado ? B("#16a34a") : B("#fff", "#fff", "#0f1f3d")}>{tela.micLigado ? "🎙 Microfone ligado" : "🔇 Ligar microfone"}</button>
       <button type="button" onClick={() => tela.alternarCam()} aria-pressed={tela.camLigada} style={tela.camLigada ? B("#16a34a") : B("#fff", "#fff", "#0f1f3d")}>{tela.camLigada ? "📷 Câmera ligada" : "📷 Ligar câmera"}</button>
+      {ehAnfitriao && temTela && <button type="button" onClick={() => tela.trocarTela(true)} title="Escolher outra tela ou janela para compartilhar" style={B("#fff", "#fff", "#0f1f3d")}>🔄 Trocar tela</button>}
       {ehAnfitriao && <button type="button" onClick={() => tela.trocarTela(!temTela)} style={temTela ? B("#16a34a") : B("#fff", "#fff", "#0f1f3d")}>{temTela ? "🖥 Parar a tela" : "🖥 Compartilhar tela"}</button>}
       <button type="button" onClick={() => setDisp(d => !d)} aria-pressed={disp} title="Escolher microfone e câmera" style={B("transparent", "rgba(255,255,255,.3)")}>⚙ Dispositivos</button>
       <button type="button" onClick={onSair} style={B("#dc2626")}>{rotuloSair}</button>

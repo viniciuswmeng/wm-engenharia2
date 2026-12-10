@@ -149,6 +149,42 @@ ipcMain.on("wm-notif-fechar", (e, id) => { const n = notifs.get(Number(id)); if 
 ipcMain.on("wm-mostrar", e => { if (doSistema(e.senderFrame?.url || e.sender.getURL())) { fecharAlertas(); mostrar(); } });
 ipcMain.on("wm-alerta-fim", e => { if (doSistema(e.senderFrame?.url || e.sender.getURL())) fecharAlertas(); });
 
+// seletor de tela/janela para compartilhar
+let seletor = null;
+async function escolherTela() {
+  if (seletor && !seletor.isDestroyed()) seletor.destroy();
+  const fontes = (await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false }))
+    .filter(f => !/^WM Engenharia$/.test(f.name) || f.id.startsWith("screen:")).slice(0, 40);
+  if (!fontes.length) return null;
+  const telas = fontes.filter(f => f.id.startsWith("screen:"));
+  const item = (f, i) => `<button data-i="${i}"><img src="${f.thumbnail.isEmpty() ? "" : f.thumbnail.toDataURL()}" alt=""><span>${escHtml(f.id.startsWith("screen:") ? (telas.length > 1 ? `Tela ${telas.indexOf(f) + 1}` : "Tela inteira") : f.name)}</span></button>`;
+  const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:#0b1220;color:#e2e8f0}
+header{padding:14px 18px;font-size:17px;font-weight:700;display:flex;align-items:center;gap:10px}header span{flex:1}
+h2{font-size:13px;color:#94a3b8;margin:4px 18px;text-transform:uppercase;letter-spacing:.04em}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;padding:8px 18px 16px}
+button{border:2px solid #1e293b;background:#13213d;color:#e2e8f0;border-radius:12px;padding:8px;cursor:pointer;display:flex;flex-direction:column;gap:6px;text-align:left;font:600 13px "Segoe UI",system-ui,sans-serif}
+button:hover,button:focus{border-color:#60a5fa;outline:none}img{width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:8px}
+button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.x{flex-direction:row;padding:7px 14px;background:#1e293b}</style>
+<header><span>🖥 Escolha o que compartilhar</span><button class="x" data-i="-1">Cancelar</button></header>
+${telas.length ? `<h2>Telas</h2><div class="g">${fontes.map((f, i) => (f.id.startsWith("screen:") ? item(f, i) : "")).join("")}</div>` : ""}
+<h2>Janelas</h2><div class="g">${fontes.map((f, i) => (f.id.startsWith("screen:") ? "" : item(f, i))).join("")}</div>
+<script>document.querySelectorAll("[data-i]").forEach(b=>b.addEventListener("click",()=>window.wmAviso.escolher("tela:"+b.dataset.i)));
+document.addEventListener("keydown",e=>{if(e.key==="Escape")window.wmAviso.escolher("tela:-1");});</script>`;
+  return new Promise(res => {
+    const w = new BrowserWindow({ width: 900, height: 640, parent: janela || undefined, modal: !!janela, title: "Compartilhar tela", backgroundColor: "#0b1220", autoHideMenuBar: true, icon: icone,
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, "alerta-preload.js") } });
+    seletor = w; let feito = false;
+    const fim = f => { if (feito) return; feito = true; ipcMain.removeListener("wm-aviso-escolha", ouvir); if (!w.isDestroyed()) w.destroy(); res(f); };
+    const ouvir = (e, a) => { if (e.sender !== w.webContents) return; const i = Number(String(a).split(":")[1]); fim(Number.isInteger(i) && i >= 0 ? fontes[i] || null : null); };
+    ipcMain.on("wm-aviso-escolha", ouvir);
+    w.on("closed", () => fim(null));
+    w.webContents.on("will-navigate", e => e.preventDefault());
+    w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+  });
+}
+
 function criarBandeja() {
   bandeja = new Tray(icone.resize({ width: 16, height: 16 }));
   bandeja.setToolTip("WM Engenharia");
@@ -171,9 +207,10 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((wc, perm, ok, det) => ok(PERMITIDAS.has(perm) && doSistema(det.requestingUrl || wc.getURL())));
   session.defaultSession.setPermissionCheckHandler((wc, perm, origem) => PERMITIDAS.has(perm) && doSistema(origem || wc?.getURL() || ""));
   // compartilhar tela nas chamadas de vídeo: entrega a tela inteira principal
+  // compartilhar tela: a pessoa escolhe qual tela ou janela (seletor próprio do app)
   session.defaultSession.setDisplayMediaRequestHandler((req, cb) => {
     if (!doSistema(req.frame?.url || "")) return cb({});
-    desktopCapturer.getSources({ types: ["screen", "window"] }).then(f => cb({ video: f[0], audio: "loopback" })).catch(() => cb({}));
+    escolherTela().then(f => cb(f ? { video: f, ...(f.id.startsWith("screen:") ? { audio: "loopback" } : {}) } : {})).catch(() => cb({}));
   });
   // bloqueia downloads de executáveis vindos de qualquer página
   session.defaultSession.on("will-download", (e, item) => { if (/\.(exe|msi|bat|cmd|ps1|vbs|js|scr)$/i.test(item.getFilename())) e.preventDefault(); });
@@ -189,3 +226,4 @@ app.whenReady().then(() => {
 });
 app.on("before-quit", () => { saindo = true; });
 app.on("window-all-closed", e => e.preventDefault());
+if (process.env.WM_TESTE === "1") global.__wmEscolherTela = escolherTela; // só nos testes
