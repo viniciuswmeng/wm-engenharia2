@@ -102,7 +102,7 @@ function Sala({ titulo, aviso, quadros, ehAnfitriao, tela, temTela, onSair, rotu
       {ehAnfitriao && <button type="button" onClick={() => tela.trocarTela(!temTela)} style={temTela ? B("#16a34a") : B("#fff", "#fff", "#0f1f3d")}>{temTela ? "🖥 Parar a tela" : "🖥 Compartilhar tela"}</button>}
       <button type="button" onClick={() => setDisp(d => !d)} aria-pressed={disp} title="Escolher microfone e câmera" style={B("transparent", "rgba(255,255,255,.3)")}>⚙ Dispositivos</button>
       <button type="button" onClick={onSair} style={B("#dc2626")}>{rotuloSair}</button>
-      {disp && <div style={{ flexBasis: "100%" }}><Dispositivos onMic={tela.trocarMic} onCam={tela.trocarCam} /></div>}
+      {disp && <div style={{ flexBasis: "100%" }}><Dispositivos onMic={tela.trocarMic} onCam={tela.trocarCam} emUso={tela.emUso} versao={tela.dispVer} /></div>}
     </div>
   );
   const conteudo = (
