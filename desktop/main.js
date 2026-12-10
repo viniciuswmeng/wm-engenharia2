@@ -89,28 +89,34 @@ function alertaTelaInteira({ tipo, de }) {
   ultimoAlerta = agora;
   fecharAlertas();
   const nome = escHtml(de || "Alguém da equipe");
-  const t = { atencao: ["📳", `${nome} está chamando sua atenção!`, "Abrir o WM"],
-              voz: ["📞", `${nome} está te ligando`, "Abrir e atender"],
-              video: ["🎥", `${nome} chamou você para uma chamada de vídeo`, "Abrir e entrar"] }[tipo] || ["📳", nome, "Abrir o WM"];
-  const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  const chamada = tipo === "voz" || tipo === "video";
+  const t = { atencao: ["📳", `${nome} está chamando sua atenção!`], voz: ["📞", `${nome} está te ligando`], video: ["🎥", `${nome} chamou você para uma chamada de vídeo`] }[tipo] || ["📳", nome];
+  const botoes = chamada
+    ? '<button class="ok" data-a="atender">✔ Atender</button><button class="nao" data-a="recusar">✖ Recusar</button><button class="s" data-a="abrir">Abrir o WM</button>'
+    : '<button class="p" data-a="abrir">Abrir o WM</button><button class="s" data-a="fechar">Agora não</button>';
+  const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <style>html,body{margin:0;height:100%;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;user-select:none}
 body{background:rgba(10,37,87,.62);display:flex;align-items:center;justify-content:center;animation:fundo 1.2s ease-in-out infinite alternate}
 @keyframes fundo{from{background:rgba(10,37,87,.55)}to{background:rgba(21,101,216,.45)}}
-.c{background:#fff;border-radius:26px;padding:38px 46px 30px;text-align:center;box-shadow:0 30px 90px rgba(0,0,0,.45);max-width:640px;animation:treme .6s ease-in-out 0s 4}
+.c{background:#fff;border-radius:26px;padding:38px 46px 30px;text-align:center;box-shadow:0 30px 90px rgba(0,0,0,.45);max-width:680px;animation:treme .6s ease-in-out 0s 4}
 @keyframes treme{0%,100%{transform:translate(0,0)}15%{transform:translate(-22px,8px) rotate(-1.5deg)}30%{transform:translate(20px,-10px) rotate(1.5deg)}45%{transform:translate(-16px,-6px)}60%{transform:translate(16px,10px)}75%{transform:translate(-8px,4px)}}
 .e{font-size:84px;line-height:1;animation:pulsa 1s ease-in-out infinite}@keyframes pulsa{50%{transform:scale(1.15)}}
 h1{margin:16px 0 6px;font-size:34px;color:#0a2557;line-height:1.2}p{margin:0;color:#5b6b82;font-size:16px}
-.b{margin-top:26px;display:flex;gap:12px;justify-content:center}
-a{display:inline-block;text-decoration:none;font-weight:700;font-size:17px;border-radius:12px;padding:13px 26px}
-.p{background:#1565d8;color:#fff}.s{background:#eef2f8;color:#0a2557}</style>
-<div class="c"><div class="e">${t[0]}</div><h1>${t[1]}</h1><p>WM Engenharia</p>
-<div class="b"><a class="p" href="#abrir">${t[2]}</a><a class="s" href="#ok">Agora não</a></div></div>`;
+.b{margin-top:26px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+button{border:0;cursor:pointer;font:700 18px "Segoe UI",system-ui,sans-serif;border-radius:12px;padding:14px 26px}
+button:hover{filter:brightness(1.08)}.ok{background:#16a34a;color:#fff}.nao{background:#dc2626;color:#fff}.p{background:#1565d8;color:#fff}.s{background:#eef2f8;color:#0a2557}
+small{display:block;margin-top:14px;color:#8a97ab;font-size:12.5px}</style>
+<div class="c"><div class="e">${t[0]}</div><h1>${t[1]}</h1><p>WM Engenharia</p><div class="b">${botoes}</div><small>Esc fecha este aviso</small></div>
+<script>
+document.querySelectorAll("button").forEach(b=>b.addEventListener("click",e=>{e.stopPropagation();window.wmAviso.escolher(b.dataset.a);}));
+document.addEventListener("keydown",e=>{if(e.key==="Escape")window.wmAviso.escolher("fechar");});
+</script>`;
   screen.getAllDisplays().forEach((d, i) => {
     const w = new BrowserWindow({ ...d.bounds, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, resizable: false, movable: false, minimizable: false, maximizable: false,
-      focusable: true, show: false, hasShadow: false, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, javascript: false } });
+      focusable: true, show: false, hasShadow: false, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, "alerta-preload.js") } });
     w.setAlwaysOnTop(true, "screen-saver"); w.setVisibleOnAllWorkspaces(true);
+    w.setIgnoreMouseEvents(false);
     w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
-    w.webContents.on("did-navigate-in-page", (e, url) => { const h = new URL(url).hash; fecharAlertas(); if (h === "#abrir") mostrar(); });
     w.webContents.on("will-navigate", e => e.preventDefault());
     w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     w.once("ready-to-show", () => { w.showInactive(); if (i === 0) { w.show(); w.focus(); } });
@@ -119,6 +125,14 @@ a{display:inline-block;text-decoration:none;font-weight:700;font-size:17px;borde
   if (janela && !janela.isFocused()) janela.flashFrame(true);
   fimAlerta = setTimeout(fecharAlertas, tipo === "atencao" ? 20000 : 45000); // some sozinho se ninguém clicar
 }
+// botão clicado no aviso (só vale vindo de uma janela de aviso aberta agora)
+ipcMain.on("wm-aviso-escolha", (e, a) => {
+  if (!alertas.some(w => !w.isDestroyed() && w.webContents === e.sender)) return;
+  fecharAlertas();
+  if (a === "fechar") return;
+  mostrar();
+  if ((a === "atender" || a === "recusar") && janela && !janela.isDestroyed()) janela.webContents.send("wm-alerta-acao", a);
+});
 ipcMain.on("wm-alerta", (e, d) => { if (doSistema(e.senderFrame?.url || e.sender.getURL())) alertaTelaInteira(d || {}); });
 // notificações nativas pedidas pelo sistema: clicar abre a janela do WM
 const notifs = new Map();

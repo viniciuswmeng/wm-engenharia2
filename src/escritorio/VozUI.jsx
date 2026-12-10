@@ -1,4 +1,5 @@
 // Barra flutuante da conversa por voz (aparece em qualquer tela).
+import Dispositivos from "./Dispositivos.jsx";
 
 const B = (cor, borda = cor, tx = "#fff") => ({ border: `1px solid ${borda}`, background: cor, color: tx, borderRadius: 10, padding: "8px 12px", fontWeight: 700, cursor: "pointer", fontSize: 13.5 });
 
@@ -30,6 +31,7 @@ export default function VozUI({ voz, usuarios }) {
               <button type="button" onClick={() => voz.encerrar(true)} style={B("#be123c")}>Encerrar</button>
             </>}
           </div>
+          {(c.fase === "ativa" || c.fase === "conectando") && <Dispositivos comCamera={false} onMic={voz.trocarMic} />}
           {c.fase === "ativa" && <div style={{ fontSize: 11.5, color: "#a9c8f5" }}>É só falar, como numa ligação{c.remotoMudo ? " · o colega está com o microfone mudo" : ""}. Afastar-se no mapa encerra a conversa.</div>}
         </div>
       )}

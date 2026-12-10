@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld("wmDesktop", {
   alertaTelaInteira: d => ipcRenderer.send("wm-alerta", { tipo: ["atencao", "voz", "video"].includes(d?.tipo) ? d.tipo : "atencao", de: txt(d?.de, 60) }),
   fecharAlerta: () => ipcRenderer.send("wm-alerta-fim"),
   mostrar: () => ipcRenderer.send("wm-mostrar"),
+  // botões Atender/Recusar do aviso de tela inteira
+  aoAcaoAlerta: cb => {
+    if (typeof cb !== "function") return () => {};
+    const f = (_e, a) => { if (a === "atender" || a === "recusar") { try { cb(a); } catch { /* ok */ } } };
+    ipcRenderer.on("wm-alerta-acao", f);
+    return () => ipcRenderer.removeListener("wm-alerta-acao", f);
+  },
   // notificação nativa do Windows: o clique abre a janela do WM (feito pelo próprio app, não pela página)
   _notificar: (titulo, corpo, fixa, silencio, aoClicar) => {
     const id = ++seq;

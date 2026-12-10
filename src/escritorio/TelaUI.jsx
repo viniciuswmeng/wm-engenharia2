@@ -2,6 +2,7 @@
 // (destaque, lateral, grade, só o principal), fixar uma pessoa e abrir numa janela separada (fora do site).
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import Dispositivos from "./Dispositivos.jsx";
 
 const B = (cor, borda = cor, tx = "#fff") => ({ border: `1px solid ${borda}`, background: cor, color: tx, borderRadius: 10, padding: "7px 11px", fontWeight: 700, cursor: "pointer", fontSize: 13, whiteSpace: "nowrap", fontFamily: "inherit" });
 const LAYOUTS = [["destaque", "Destaque", "▣"], ["lateral", "Lateral", "◧"], ["grade", "Grade", "⊞"], ["foco", "Só o principal", "▢"]];
@@ -58,6 +59,7 @@ function Sala({ titulo, aviso, quadros, ehAnfitriao, tela, temTela, onSair, rotu
   const [grande, setGrande] = useState(false);
   const [layout, setLayoutSt] = useState(lerLayout);
   const [fixado, setFixado] = useState(null);
+  const [disp, setDisp] = useState(false);
   const [pip, setPip] = useState(null); // janela separada (Document Picture-in-Picture)
   const arr = useRef(null);
   const setLayout = l => { setLayoutSt(l); try { localStorage.setItem("wm-sala-layout", l); } catch { /* sem armazenamento */ } };
@@ -98,7 +100,9 @@ function Sala({ titulo, aviso, quadros, ehAnfitriao, tela, temTela, onSair, rotu
       <button type="button" onClick={() => tela.alternarMic()} aria-pressed={tela.micLigado} style={tela.micLigado ? B("#16a34a") : B("#fff", "#fff", "#0f1f3d")}>{tela.micLigado ? "🎙 Microfone ligado" : "🔇 Ligar microfone"}</button>
       <button type="button" onClick={() => tela.alternarCam()} aria-pressed={tela.camLigada} style={tela.camLigada ? B("#16a34a") : B("#fff", "#fff", "#0f1f3d")}>{tela.camLigada ? "📷 Câmera ligada" : "📷 Ligar câmera"}</button>
       {ehAnfitriao && <button type="button" onClick={() => tela.trocarTela(!temTela)} style={temTela ? B("#16a34a") : B("#fff", "#fff", "#0f1f3d")}>{temTela ? "🖥 Parar a tela" : "🖥 Compartilhar tela"}</button>}
+      <button type="button" onClick={() => setDisp(d => !d)} aria-pressed={disp} title="Escolher microfone e câmera" style={B("transparent", "rgba(255,255,255,.3)")}>⚙ Dispositivos</button>
       <button type="button" onClick={onSair} style={B("#dc2626")}>{rotuloSair}</button>
+      {disp && <div style={{ flexBasis: "100%" }}><Dispositivos onMic={tela.trocarMic} onCam={tela.trocarCam} /></div>}
     </div>
   );
   const conteudo = (

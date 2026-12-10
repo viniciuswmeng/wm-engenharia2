@@ -3,6 +3,7 @@
 // O microfone abre quando a conversa conecta (como numa ligação); dá para silenciar e voltar com um clique.
 // Quem está falando é detectado pelo volume do áudio (não precisa segurar botão).
 import { useCallback, useEffect, useRef, useState } from "react";
+import { restricaoMic, gravarDispositivos } from "./tela.js";
 
 const ICE = [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }];
 export const DIST_FALAR = 3;     // pisos de distância para aparecer "Falar"
@@ -31,7 +32,7 @@ export function useVozEscritorio(presenca, user) {
   }, [enviarSinal, limpar]);
 
   async function microfone() {
-    const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+    const s = await navigator.mediaDevices.getUserMedia({ audio: restricaoMic(), video: false });
     stream.current = s; medir(s, v => setCh(c => (c && c.euFalando !== v ? { ...c, euFalando: v } : c)));
     return s;
   }
@@ -143,5 +144,20 @@ export function useVozEscritorio(presenca, user) {
     enviarSinal({ tipo: "voz", acao: "mudo", para: c.com, on: !on });
   }, [enviarSinal]);
 
-  return { chamada: ch, pedir, aceitar, recusar, encerrar, falar };
+  // troca o microfone no meio da conversa
+  const trocarMic = useCallback(async id => {
+    gravarDispositivos({ mic: id || "" });
+    const velho = stream.current; if (!velho || !pc.current) return;
+    try {
+      const novo = await navigator.mediaDevices.getUserMedia({ audio: restricaoMic(), video: false });
+      const on = chRef.current?.mic !== false;
+      novo.getAudioTracks().forEach(t => { t.enabled = on; });
+      const snd = pc.current.getSenders().find(x => x.track?.kind === "audio" || x.track === null);
+      if (snd) await snd.replaceTrack(novo.getAudioTracks()[0]);
+      stream.current = novo; velho.getTracks().forEach(t => t.stop());
+      medir(novo, v => setCh(c => (c && c.euFalando !== v ? { ...c, euFalando: v } : c)));
+    } catch { setCh(c => (c ? { ...c, erro: "Não foi possível usar esse microfone." } : c)); }
+  }, []);
+
+  return { chamada: ch, pedir, aceitar, recusar, encerrar, falar, trocarMic };
 }

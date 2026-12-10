@@ -10,6 +10,7 @@ const CHAVE = "wm-recarregou-em";
 const emChamada = () => !!window.__wmEmChamada;
 
 function recarregar(motivo) {
+  if (emChamada()) { aviso(); return false; } // nunca derruba uma chamada: a tela mostra o aviso no lugar dela
   try {
     const ultima = Number(sessionStorage.getItem(CHAVE) || 0);
     if (Date.now() - ultima < 30000) return false; // já recarregou há pouco: evita ficar em loop

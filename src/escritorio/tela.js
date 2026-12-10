@@ -15,6 +15,21 @@ const DEMO = import.meta.env.VITE_ESCRITORIO_DEMO === "1";
 const ID_OK = v => typeof v === "string" && v.length > 0 && v.length <= 64;
 const fechar = pc => { try { pc?.close(); } catch { /* fechada */ } };
 
+// Microfone e câmera escolhidos (ficam guardados neste computador)
+const CHAVE_DISP = "wm-dispositivos";
+export const lerDispositivos = () => { try { const d = JSON.parse(localStorage.getItem(CHAVE_DISP) || "{}"); return { mic: typeof d.mic === "string" ? d.mic.slice(0, 200) : "", cam: typeof d.cam === "string" ? d.cam.slice(0, 200) : "" }; } catch { return { mic: "", cam: "" }; } };
+export const gravarDispositivos = d => { try { localStorage.setItem(CHAVE_DISP, JSON.stringify({ ...lerDispositivos(), ...d })); } catch { /* sem armazenamento */ } };
+export const restricaoMic = () => { const id = lerDispositivos().mic; return { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(id ? { deviceId: { ideal: id } } : {}) }; };
+const restricaoCam = () => { const id = lerDispositivos().cam; return { ...CAM, ...(id ? { deviceId: { ideal: id } } : {}) }; };
+export async function listarDispositivos() {
+  if (!navigator.mediaDevices?.enumerateDevices) return { mics: [], cams: [] };
+  const l = await navigator.mediaDevices.enumerateDevices();
+  const rot = (d, i, t) => d.label || `${t} ${i + 1}`;
+  const mics = l.filter(d => d.kind === "audioinput" && d.deviceId !== "communications").map((d, i) => ({ id: d.deviceId, nome: rot(d, i, "Microfone") }));
+  const cams = l.filter(d => d.kind === "videoinput").map((d, i) => ({ id: d.deviceId, nome: rot(d, i, "Câmera") }));
+  return { mics, cams };
+}
+
 // Chrome só entrega o áudio remoto ao Web Audio se ele também estiver ligado a um elemento <audio> (mudo)
 function manterVivo(stream) { const a = new Audio(); a.muted = true; a.srcObject = stream; a.play().catch(() => {}); return a; }
 
@@ -124,7 +139,7 @@ export function useTelaCompartilhada(presenca, user) {
       micLigadoRef.current = false; setMicLigado(false);
     } else {
       try {
-        if (!mic.current) mic.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        if (!mic.current) mic.current = await navigator.mediaDevices.getUserMedia({ audio: restricaoMic() });
         mic.current.getAudioTracks().forEach(t => { t.enabled = true; });
         micLigadoRef.current = true; setMicLigado(true);
       } catch { setErro("Não foi possível usar o microfone. Verifique a permissão do navegador."); return; }
@@ -146,7 +161,7 @@ export function useTelaCompartilhada(presenca, user) {
     let track = null;
     if (camLigadaRef.current) pararCam();
     else {
-      try { cam.current = await navigator.mediaDevices.getUserMedia({ video: CAM }); }
+      try { cam.current = await navigator.mediaDevices.getUserMedia({ video: restricaoCam() }); }
       catch { setErro("Não foi possível usar a câmera. Verifique a permissão do navegador."); return; }
       track = cam.current.getVideoTracks()[0]; track.contentHint = "motion";
       camLigadaRef.current = true; setCamLigada(true); setMinhaCam(cam.current);
@@ -160,6 +175,41 @@ export function useTelaCompartilhada(presenca, user) {
       enviarSinal({ tipo: "tela", acao: "cam", para: assistindoRef.current.de, on: !!track });
     }
   }, [anunciar, enviarSinal, pararCam]);
+  // troca o microfone no meio da chamada (sem derrubar ninguém)
+  const trocarMic = useCallback(async id => {
+    gravarDispositivos({ mic: id || "" }); setErro("");
+    if (!mic.current) return; // ainda desligado: vale na próxima vez que ligar
+    let novo;
+    try { novo = await navigator.mediaDevices.getUserMedia({ audio: restricaoMic() }); }
+    catch { setErro("Não foi possível usar esse microfone."); return; }
+    const ligado = micLigadoRef.current, velho = mic.current;
+    novo.getAudioTracks().forEach(t => { t.enabled = ligado; });
+    mic.current = novo;
+    if (minhaRef.current && ctx.current) {
+      try { micSrc.current?.disconnect(); } catch { /* ok */ }
+      micSrc.current = ctx.current.createMediaStreamSource(novo); religarMistura();
+    } else if (rx.current) {
+      const tr = rx.current.getTransceivers().find(t => t.receiver.track?.kind === "audio");
+      if (tr) await tr.sender.replaceTrack(novo.getAudioTracks()[0]).catch(() => {});
+    }
+    velho.getTracks().forEach(t => t.stop());
+  }, [religarMistura]);
+  // troca a câmera no meio da chamada
+  const trocarCam = useCallback(async id => {
+    gravarDispositivos({ cam: id || "" }); setErro("");
+    if (!camLigadaRef.current || !cam.current) return;
+    let novo;
+    try { novo = await navigator.mediaDevices.getUserMedia({ video: restricaoCam() }); }
+    catch { setErro("Não foi possível usar essa câmera."); return; }
+    const velho = cam.current, track = novo.getVideoTracks()[0]; track.contentHint = "motion";
+    cam.current = novo; setMinhaCam(novo);
+    if (minhaRef.current) tx.current.forEach(e => { e.t0?.sender.replaceTrack(track).catch(() => {}); });
+    else if (rx.current && assistindoRef.current) {
+      const tr = rx.current.getTransceivers().find(t => t.mid && t.mid === assistindoRef.current.camMid);
+      if (tr) await tr.sender.replaceTrack(track).catch(() => {});
+    }
+    velho.getTracks().forEach(t => t.stop());
+  }, []);
   // desliga a tela do anfitrião (a sala continua)
   const desligarTela = useCallback(() => {
     const m = minhaRef.current; if (!m?.stream) return;
@@ -334,7 +384,7 @@ export function useTelaCompartilhada(presenca, user) {
     return () => clearInterval(t);
   }, []);
 
-  const api = { convites, avisos, atender, recusar, trocarTela, euId: user?.id, minha, transmissoes, assistindo, micLigado, camLigada, minhaCam, erro, iniciar, parar, assistir, sairAssistir, alternarMic, alternarCam, limparErro: () => setErro("") };
+  const api = { trocarMic, trocarCam, convites, avisos, atender, recusar, trocarTela, euId: user?.id, minha, transmissoes, assistindo, micLigado, camLigada, minhaCam, erro, iniciar, parar, assistir, sairAssistir, alternarMic, alternarCam, limparErro: () => setErro("") };
   useEffect(() => { if (DEMO) window.__wmTela = api; }); // só no build de teste
   return api;
 }

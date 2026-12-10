@@ -52,10 +52,24 @@ function tremer() {
 
 // App do Windows (instalador WM): alerta de tela inteira, na frente de tudo, mesmo com a janela fechada
 const desk = () => (typeof window !== "undefined" && window.wmDesktop && window.wmDesktop.app ? window.wmDesktop : null);
+// com a janela do WM em uso, o aviso de tela inteira não aparece (ele cobriria os botões de atender/recusar do próprio sistema)
+const telaInteira = d => { if (document.hasFocus() && !document.hidden) return; desk()?.alertaTelaInteira(d); };
 
 export function useAlertasEscritorio({ presenca, voz, tela, usuarios }) {
   const nome = id => (usuarios || []).find(u => u.id === id)?.nome || "Alguém da equipe";
   const vistos = useRef(new Set());
+  const atual = useRef({ voz, tela });
+  useEffect(() => { atual.current = { voz, tela }; });
+  // botões do aviso de tela inteira do app do Windows (Atender / Recusar)
+  useEffect(() => {
+    const d = desk(); if (!d?.aoAcaoAlerta) return undefined;
+    return d.aoAcaoAlerta(acao => {
+      const { voz: v, tela: t } = atual.current;
+      const conv = t?.convites?.[t.convites.length - 1];
+      if (acao === "atender") { if (v?.chamada?.fase === "recebendo") v.aceitar(); else if (conv) t.atender(conv.de); }
+      else if (acao === "recusar") { if (v?.chamada?.fase === "recebendo") v.recusar(); else if (conv) t.recusar(conv.de); }
+    });
+  }, []);
 
   // acenos e "chamar atenção"
   useEffect(() => {
@@ -64,7 +78,7 @@ export function useAlertasEscritorio({ presenca, voz, tela, usuarios }) {
       vistos.current.add(a.id);
       if (a.tipo === "atencao") {
         tremer(); somAtencao();
-        desk()?.alertaTelaInteira({ tipo: "atencao", de: nome(a.de) });
+        telaInteira({ tipo: "atencao", de: nome(a.de) });
         notificar(`📳 ${nome(a.de)} está chamando sua atenção!`, "Abra o sistema WM para responder.", "wm-atencao-" + a.de, true);
         piscar(`📳 ${nome(a.de).split(" ")[0]} chamou você!`);
       } else {
@@ -79,7 +93,7 @@ export function useAlertasEscritorio({ presenca, voz, tela, usuarios }) {
   useEffect(() => {
     if (fase !== "recebendo") return undefined;
     const n = notificar(`📞 ${nome(com)} está chamando você para conversar`, "Clique para abrir o sistema e atender.", "wm-voz", true);
-    desk()?.alertaTelaInteira({ tipo: "voz", de: nome(com) });
+    telaInteira({ tipo: "voz", de: nome(com) });
     piscar(`📞 ${nome(com).split(" ")[0]} está chamando…`, 30000);
     somToque(); const t = setInterval(somToque, 2200);
     return () => { clearInterval(t); n?.close(); parar(); desk()?.fecharAlerta(); };
@@ -92,7 +106,7 @@ export function useAlertasEscritorio({ presenca, voz, tela, usuarios }) {
     if (!convites.length) return undefined;
     const c = convites[convites.length - 1];
     const n = notificar(`🎥 ${nome(c.de)} chamou você para uma chamada de vídeo`, "Clique para abrir o sistema e entrar.", "wm-video", true);
-    desk()?.alertaTelaInteira({ tipo: "video", de: nome(c.de) });
+    telaInteira({ tipo: "video", de: nome(c.de) });
     piscar(`🎥 ${nome(c.de).split(" ")[0]} está chamando…`, 60000);
     somToque(); const t = setInterval(somToque, 2200), fim = setTimeout(() => clearInterval(t), 60000);
     return () => { clearInterval(t); clearTimeout(fim); n?.close(); parar(); desk()?.fecharAlerta(); };

@@ -13,6 +13,7 @@ import { useVozEscritorio } from "./escritorio/voz.js";
 import VozUI from "./escritorio/VozUI.jsx";
 import { useTelaCompartilhada } from "./escritorio/tela.js";
 import TelaUI from "./escritorio/TelaUI.jsx";
+import ProtecaoPagina from "./ProtecaoPagina.jsx";
 import { useAlertasEscritorio } from "./escritorio/alertas.js";
 import { concluido as artConcluido, pendentesArt as artPendentes } from "./arts/regras.js";
 import ExigirNotificacoes from "./lembretes/ExigirNotificacoes.jsx";
@@ -1198,7 +1199,7 @@ export default function App(){
         </div>
       )}
         <main className={"wm-conteudo"+((aba==="obras"||aba==="orcamentos")?" wm-conteudo-cheio":"")}>
-          <Suspense fallback={<CarregandoPagina/>}>
+          <ProtecaoPagina chave={aba}><Suspense fallback={<CarregandoPagina/>}>
             {barraSubAbas}
             {CABECALHOS[aba]&&<CabecalhoPagina {...CABECALHOS[aba]}/>} 
         {aba==="dashboard" &&<Dashboard projetos={projetos} onAbrirProjeto={abrirP} drive={drive} onImportar={importar} usuarioAtual={user} onIrPara={setAba} permissoes={permissoes.dashboard} tarefas={central.tarefas} registros={registros} calendario={calendario}/>}
@@ -1241,7 +1242,7 @@ export default function App(){
             />
           </div>
         )}
-          </Suspense>
+          </Suspense></ProtecaoPagina>
         </main>
       </div>
 
