@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { db, portal } from "../supabase.js";
 import ModelosDoProjeto from "../ifc/ModelosDoProjeto.jsx";
 import EntregasPortal from "../portal/EntregasPortal.jsx";
+import AnotacoesClaude from "./AnotacoesClaude.jsx";
 import ProgressoDisciplinas from "../portal/ProgressoDisciplinas.jsx";
 import EnviarPortalWhatsApp from "../portal/EnviarPortalWhatsApp.jsx";
 import ApresentacaoInteriores from "../portal/ApresentacaoInteriores.jsx";
@@ -301,6 +302,7 @@ export function ModalProjeto({projeto,onClose,onSave,onExcluir,modo,usuarios=[],
         <div style={{padding:24,display:"flex",flexDirection:"column",gap:20}}>
         {/* ─── ABA INFO ─── */}
         {abaModal==="info" && <>
+          {form.id&&<AnotacoesClaude projetoId={form.id}/>}
           <div>
             <h3 style={{color:C.marinho,fontSize:15,fontWeight:700,margin:"0 0 12px"}}>Identificação</h3>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>

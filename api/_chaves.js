@@ -69,5 +69,5 @@ export async function autenticar(req) {
   if (m[1].startsWith("wmk_")) { const c = await validarChave(m[1]); return c ? { id: c.id, escopos: c.escopos, via: "chave" } : null; }
   const d = await verificar(m[1], "at");
   const c = d && chaveViva(d);
-  return c ? { id: c.id, escopos: c.escopos.filter(e => (d.s || []).includes(e)), via: "oauth" } : null;
+  return c ? { id: c.id, escopos: c.escopos, via: "oauth" } : null; // a permissão vale a da chave na Vercel (fonte única)
 }

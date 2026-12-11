@@ -5,6 +5,7 @@
 // • Auditoria: tudo o que o Claude leu ou tentou fazer.
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../supabase.js";
+import PedidosClaude from "./PedidosClaude.jsx";
 
 const K = { mar: "#0a2557", azul: "#1565d8", sub: "#6b7a90", borda: "#e6ecf4", tx: "#0f1f3d", verde: "#16a34a", verm: "#b91c1c" };
 const COR = { ok: ["#dcfce7", "#166534"], erro: ["#fef3c7", "#92400e"], negado: ["#fee2e2", "#b91c1c"], limite: ["#fee2e2", "#b91c1c"] };
@@ -27,6 +28,7 @@ export default function PainelApiClaude() {
   const [aud, setAud] = useState(null);
   const [erro, setErro] = useState("");
   const [idChave, setIdChave] = useState("claude1");
+  const [perm, setPerm] = useState("leitura+escrita");
   const [nova, setNova] = useState(null); // { token, linha }
   const url = `${window.location.origin}/api/mcp`;
 
@@ -55,13 +57,13 @@ export default function PainelApiClaude() {
     if (!/^[a-z0-9]{3,16}$/.test(id)) { setErro("O nome da chave deve ter de 3 a 16 letras minúsculas ou números (ex.: claude1)."); return; }
     setErro("");
     const token = `wmk_${id}_${b64url(crypto.getRandomValues(new Uint8Array(32)))}`;
-    setNova({ token, linha: `${id}:leitura:${await sha256hex(token)}` });
+    setNova({ token, linha: `${id}:${perm}:${await sha256hex(token)}` });
   }
 
   return (
     <div>
       <h2 style={{ color: K.mar, margin: "0 0 4px", fontSize: 16, fontWeight: 700 }}>API do Claude</h2>
-      <p style={{ color: K.sub, fontSize: 12.5, margin: "0 0 14px" }}>Acesso do Claude ao sistema por uma chave própria (separada do login Google). Nesta etapa é <b>só leitura</b>: projetos, contratos, parcelas e pendências. Tudo fica registrado abaixo.</p>
+      <p style={{ color: K.sub, fontSize: 12.5, margin: "0 0 14px" }}>Acesso do Claude ao sistema por uma chave própria (separada do login Google). Lê projetos, contratos, parcelas e pendências; a escrita é limitada a <b>pedidos</b> (nota fiscal, pagamento) que só valem com a sua confirmação, e anotações. Tudo fica registrado abaixo.</p>
       {erro && <div role="alert" style={{ background: "#fef3c7", color: "#92400e", padding: "10px 12px", borderRadius: 9, fontSize: 13, marginBottom: 12 }}>{erro}</div>}
 
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", border: `1px solid ${K.borda}`, borderRadius: 12, padding: "12px 14px", marginBottom: 12 }}>
@@ -79,7 +81,10 @@ export default function PainelApiClaude() {
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <label style={{ fontSize: 12.5, color: K.sub }}>Nome da chave</label>
           <input value={idChave} onChange={e => setIdChave(e.target.value)} maxLength={16} aria-label="Nome da chave" style={{ border: `1px solid ${K.borda}`, borderRadius: 8, padding: "6px 9px", fontSize: 13, width: 140 }} />
-          <span style={{ fontSize: 12, color: K.sub }}>Permissão: <b>leitura</b></span>
+          <select value={perm} onChange={e => setPerm(e.target.value)} aria-label="Permissão" style={{ border: `1px solid ${K.borda}`, borderRadius: 8, padding: "6px 9px", fontSize: 13 }}>
+            <option value="leitura">Só leitura</option>
+            <option value="leitura+escrita">Leitura + escrita limitada (pedidos com sua confirmação)</option>
+          </select>
           <button type="button" onClick={gerar} style={btn(true)}>Gerar chave</button>
         </div>
         {nova && (
@@ -99,6 +104,7 @@ export default function PainelApiClaude() {
         )}
       </div>
 
+      <PedidosClaude />
       <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "4px 0 8px" }}>
         <div style={{ fontWeight: 700, color: K.tx, fontSize: 14, flex: 1 }}>Auditoria (últimas 100 chamadas)</div>
         <button type="button" onClick={carregar} style={btn(false, { padding: "5px 10px", fontSize: 12 })}>Atualizar</button>

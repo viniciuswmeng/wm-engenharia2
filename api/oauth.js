@@ -14,7 +14,7 @@ import { registrar, ipDe } from "./_seguranca.js";
 export const config = { runtime: "edge" };
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
-const ESCOPOS = ["leitura"]; // etapa 1
+const ESCOPOS = ["leitura", "escrita"];
 const VIDA_CODIGO = 300, VIDA_ACESSO = 7 * 86400, VIDA_RENOVA = 90 * 86400;
 const agora = () => Math.floor(Date.now() / 1000);
 
@@ -62,7 +62,7 @@ button{margin-top:14px;width:100%;border:0;border-radius:10px;padding:12px;backg
 <body><form class="c" method="post" action="/oauth/authorize" autocomplete="off">
 <h1>Conectar o Claude ao sistema da WM</h1>
 <p>O Claude está pedindo acesso ao sistema da WM Engenharia com permissão de:</p>
-<ul><li><b>Somente leitura</b>: projetos, contratos, parcelas e pendências</li><li>Tudo fica registrado em Configurações → API do Claude</li></ul>
+<ul><li><b>Leitura</b>: projetos, contratos, parcelas e pendências</li><li><b>Escrita limitada</b> (se a chave permitir): só cria pedidos de nota e de pagamento, que valem depois da sua confirmação, e anotações</li><li>Tudo fica registrado em Configurações → API do Claude</li></ul>
 ${erro ? `<div class="e" role="alert">${esc(erro)}</div>` : ""}
 <label for="chave">Chave de acesso (wmk_…)</label>
 <input id="chave" name="chave" type="password" required autofocus spellcheck="false" placeholder="wmk_claude1_…">

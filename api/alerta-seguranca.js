@@ -51,6 +51,38 @@ async function alertar(a) {
 }
 
 // Contas criadas no login (Supabase Auth) nas últimas 26 h que não são da equipe
+// Pedido novo do Claude (nota fiscal / pagamento): avisa o aprovador. Os dados vêm do banco, não do chamador.
+const APROVADORES = ["jonathanmartins.eng@gmail.com"];
+const brl = v => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+async function pedidoClaude(id) {
+  if (!/^[0-9a-f-]{36}$/.test(String(id || ""))) return { ok: false };
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/api_pedidos?select=*&id=eq.${id}&limit=1`, { headers: cabecalhosSb() });
+  const [p] = r.ok ? await r.json() : [];
+  if (!p) return { ok: false };
+  const d = p.dados || {}, tom = d.tomador || {};
+  const titulo = p.tipo === "nota" ? "Pedido de nota fiscal" : "Pagamento recebido para confirmar";
+  const linhas = p.tipo === "nota"
+    ? [["Cliente", tom.nome], ["CPF/CNPJ", tom.cpfCnpj], ["Serviço", d.servico && d.servico.descricao], ["Valor", brl(p.valor)], ["Contrato", d.contrato && (d.contrato.titulo || "#" + d.contrato.id)], ["Parcela", p.parcela || "—"]]
+    : [["Cliente", d.cliente], ["Projeto", d.codigo], ["Parcela", `${p.parcela} — ${d.parcelaDescricao || ""}`], ["Valor recebido", brl(p.valor)], ["Data", d.data], ["Pagador", d.pagador], ["Origem", p.origem]];
+  const alertas = (p.alertas || []).map(a => `<li>${esc(a)}</li>`).join("");
+  const html = `<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:auto">
+    <div style="background:#0a2557;color:#fff;padding:18px 22px;border-radius:10px 10px 0 0">
+      <div style="font-size:12px;letter-spacing:2px;opacity:.8">CLAUDE · AGUARDANDO SUA CONFIRMAÇÃO</div>
+      <div style="font-size:19px;font-weight:800;margin-top:4px">${esc(titulo)}</div></div>
+    <div style="border:1px solid #e5e7eb;border-top:none;padding:18px 22px;border-radius:0 0 10px 10px;font-size:14px;color:#1f2937">
+      <table style="font-size:13.5px">${linhas.map(([k, v]) => `<tr><td style="color:#6b7280;padding:4px 12px 4px 0">${esc(k)}</td><td><b>${esc(v || "—")}</b></td></tr>`).join("")}</table>
+      ${alertas ? `<div style="margin-top:14px;background:#fef3c7;border-radius:8px;padding:10px 14px;color:#92400e"><b>Revise antes de confirmar:</b><ul style="margin:6px 0 0;padding-left:18px">${alertas}</ul></div>` : ""}
+      <p style="margin:16px 0 0">Confirme ou recuse em <b>Configurações → API do Claude → Pedidos</b>. Nada é feito sem a sua confirmação.</p></div></div>`;
+  const key = process.env.RESEND_API_KEY;
+  if (key) await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: FROM, reply_to: responderPara(), to: APROVADORES, subject: `${p.tipo === "nota" ? "🧾" : "💰"} ${titulo} — ${brl(p.valor)}`, html }) }).catch(() => {});
+  try {
+    const u = await fetch(`${SUPABASE_URL}/rest/v1/usuarios?select=id,email&email=in.(${APROVADORES.map(encodeURIComponent).join(",")})`, { headers: cabecalhosSb() });
+    for (const x of (u.ok ? await u.json() : [])) await enviarParaUsuario(x.id, { title: `${p.tipo === "nota" ? "🧾" : "💰"} ${titulo}`, body: `${tom.nome || d.cliente || ""} · ${brl(p.valor)}${(p.alertas || []).length ? " · revisar" : ""}`, url: "/", tag: "wm-pedido-" + p.id }).catch(() => {});
+  } catch { /* sem push */ }
+  return { ok: true };
+}
+
 async function auditoria(req) {
   if (!temChaveServico()) return { ok: false, aviso: "sem chave de serviço" };
   const r = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?per_page=200`, { headers: cabecalhosSb() });
@@ -90,6 +122,7 @@ export default async function handler(req, res) {
     }
     if (acao === "alertar") { await alertar(req.body); return res.status(200).json({ ok: true }); }
     if (acao === "auditoria") return res.status(200).json(await auditoria(req));
+    if (acao === "pedido_claude") return res.status(200).json(await pedidoClaude(req.body && req.body.id));
     return res.status(400).json({ error: "Ação desconhecida" });
   } catch (e) {
     console.error("alerta-seguranca:", e);
