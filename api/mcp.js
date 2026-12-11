@@ -411,6 +411,7 @@ FERRAMENTAS.registrar_pagamento_pendente = {
     pagador: { tipo: "string", max: 120, desc: "Nome do pagador como veio no aviso do banco" },
     chave_idempotencia: IDEMP,
     observacao: { tipo: "string", max: 500, desc: "Observação (ex.: assunto do e-mail)" },
+    revisar_motivo: { tipo: "string", max: 300, desc: "Se houver dúvida (ex.: mais de uma parcela possível), descreva aqui: o pedido fica 'Revisar' com este alerta" },
   },
   async rodar(a, ctx) {
     if (a.data > hojeISO()) throw new Error("A data do pagamento não pode ser no futuro.");
@@ -431,6 +432,7 @@ FERRAMENTAS.registrar_pagamento_pendente = {
     if (parc.situacao === "paga") alertas.push("Esta parcela já está marcada como paga.");
     if (a.pagador && !mesmoNome(a.pagador, proj.cliente) && !(contrato && mesmoNome(a.pagador, contrato.nome))) alertas.push(`Pagador "${a.pagador}" diferente do cliente "${proj.cliente}".`);
     if (!a.pagador) alertas.push("Pagador não informado.");
+    if (a.revisar_motivo) alertas.push("Claude: " + a.revisar_motivo);
     const { pedido, repetido } = await inserirPedido({
       tipo: "pagamento", status: alertas.length ? "precisa_revisao" : "aguardando_confirmacao", chave_idempotencia: "pag:" + a.chave_idempotencia, chave_id: ctx.chave.id,
       contrato_id: contrato ? contrato.id : null, projeto_id: proj.id, parcela: parc.n, valor: r2(a.valor), origem: a.origem,
@@ -451,6 +453,7 @@ FERRAMENTAS.criar_pedido_nota_fiscal = {
     valor: { tipo: "number", min: 0.01, max: 100000000, obrigatorio: true, desc: "Valor da nota em reais" },
     chave_idempotencia: IDEMP,
     observacao: { tipo: "string", max: 500, desc: "Observação (ex.: Pix recebido de Fulano em 10/12)" },
+    revisar_motivo: { tipo: "string", max: 300, desc: "Se houver dúvida, descreva aqui: o pedido fica 'Revisar' com este alerta" },
   },
   async rodar(a, ctx) {
     const nota = await montarNota(a.contrato_id, a.parcela);
@@ -458,6 +461,7 @@ FERRAMENTAS.criar_pedido_nota_fiscal = {
     if (ativo.length && ativo[0].chave_idempotencia !== "nota:" + a.chave_idempotencia)
       return { dados: { criado: false, motivo: "Já existe um pedido de nota em aberto para este contrato/parcela.", pedido: resumoPedido(ativo[0]) }, ids: [ativo[0].id] };
     const alertas = [...nota.faltando.map(f => "Falta: " + f)];
+    if (a.revisar_motivo) alertas.push("Claude: " + a.revisar_motivo);
     if (Math.abs(nota.valor - a.valor) > 0.009) alertas.push(`Valor pedido (R$ ${a.valor.toFixed(2)}) diferente do ${nota.parcela ? "valor da parcela" : "total do contrato"} (R$ ${nota.valor.toFixed(2)}).`);
     const { pedido, repetido } = await inserirPedido({
       tipo: "nota", status: alertas.length ? "precisa_revisao" : "aguardando_confirmacao", chave_idempotencia: "nota:" + a.chave_idempotencia, chave_id: ctx.chave.id,
