@@ -41,7 +41,7 @@ async function contar(caminho) {
 
 // ─── auditoria e limites ─────────────────────────────────────────────────────
 const mascarar = v => (typeof v === "string" ? v.slice(0, 200).replace(/\d[\d.\-/]{7,}\d/g, s => { const d = digitos(s); return d.length >= 8 ? "•••" + d.slice(-3) : s; }) : v);
-const limparParams = p => JSON.parse(JSON.stringify(p || {}, (k, v) => mascarar(v)));
+const limparParams = p => JSON.parse(JSON.stringify(p || {}, (k, v) => (k === "chave_idempotencia" && typeof v === "string" ? v.slice(0, 160) : mascarar(v))));
 async function auditar(reg) {
   try {
     await rest("api_auditoria", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({
@@ -528,6 +528,34 @@ FERRAMENTAS.listar_pedidos = {
     const f = [status === "ativos" ? ATIVOS : status === "todos" ? "" : "status=eq." + status, tipo ? "tipo=eq." + tipo : ""].filter(Boolean).join("&");
     const l = await ler(`api_pedidos?select=*&order=criado_em.desc&limit=${Math.floor(limite)}${f ? "&" + f : ""}`);
     return { dados: { encontrados: l.length, pedidos: l.map(resumoPedido) }, ids: l.map(p => p.id) };
+  },
+};
+
+// ─── avisos já tratados (para a tarefa de hora em hora não repetir o mesmo e-mail) ──
+// O registro fica na própria auditoria (imutável): nada de tabela nova.
+FERRAMENTAS.registrar_aviso_processado = {
+  escopo: "escrita",
+  descricao: "Marca um aviso (ex.: e-mail de Pix) como já tratado, para não ser processado nem relatado de novo. Use depois de tratar cada aviso, qualquer que seja o resultado.",
+  esquema: {
+    chave_idempotencia: IDEMP,
+    situacao: { tipo: "string", enum: ["pedido_criado", "sem_correspondencia", "fora_do_padrao", "erro"], obrigatorio: true, desc: "Como o aviso terminou" },
+    resumo: { tipo: "string", max: 300, desc: "Uma linha: valor, pagador, data e o que foi feito" },
+  },
+  async rodar(a) { return { dados: { ok: true, chave: a.chave_idempotencia, situacao: a.situacao }, ids: [a.chave_idempotencia.slice(0, 40)] }; },
+};
+FERRAMENTAS.avisos_processados = {
+  escopo: "leitura",
+  descricao: "Diz quais avisos (pelas chaves, ex.: gmail-<id>) já foram tratados nos últimos 30 dias, e como. Chame antes de processar e-mails, e pule os já tratados.",
+  esquema: { chaves: { tipo: "string", max: 4000, obrigatorio: true, desc: "Chaves separadas por vírgula (até 50)" } },
+  async rodar({ chaves }) {
+    const lista = [...new Set(chaves.split(",").map(x => x.trim()).filter(x => /^[A-Za-z0-9._:@<>\-+=/]{6,120}$/.test(x)))].slice(0, 50);
+    if (!lista.length) throw new Error("Informe ao menos uma chave válida.");
+    const desde = new Date(Date.now() - 30 * 864e5).toISOString();
+    const l = await ler(`api_auditoria?select=parametros,criado_em&ferramenta=eq.registrar_aviso_processado&resultado=eq.ok&criado_em=gte.${desde}&order=criado_em.desc&limit=2000`);
+    const feitos = {};
+    l.forEach(r => { const k = r.parametros && r.parametros.chave_idempotencia; if (k && !feitos[k]) feitos[k] = { situacao: r.parametros.situacao || "", em: r.criado_em }; });
+    const out = lista.map(k => ({ chave: k, processado: !!feitos[k], ...(feitos[k] || {}) }));
+    return { dados: { avisos: out, novos: out.filter(x => !x.processado).map(x => x.chave) }, ids: [] };
   },
 };
 
