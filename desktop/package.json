@@ -1,7 +1,7 @@
 {
   "name": "wm-engenharia",
   "productName": "WM Engenharia",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Sistema WM Engenharia Integrada",
   "author": "WM Engenharia Integrada",
   "main": "main.js",
@@ -16,6 +16,8 @@
       "main.js",
       "preload.js",
       "alerta-preload.js",
+      "cert-preload.js",
+      "nfse.js",
       "icone.png",
       "icone.ico"
     ],
@@ -41,5 +43,8 @@
     "electron-builder": "^26.18.0",
     "pe-library": "^2.0.3",
     "resedit": "^2.0.3"
+  },
+  "dependencies": {
+    "node-forge": "^1.4.4"
   }
 }

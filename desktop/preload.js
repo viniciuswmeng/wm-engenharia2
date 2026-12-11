@@ -9,6 +9,15 @@ let seq = 0;
 
 contextBridge.exposeInMainWorld("wmDesktop", {
   app: true,
+  // NFS-e: o certificado e a emissão ficam neste computador (processo principal)
+  nfse: {
+    status: () => ipcRenderer.invoke("wm-nfse-status"),
+    configurar: () => ipcRenderer.invoke("wm-nfse-configurar"),
+    remover: () => ipcRenderer.invoke("wm-nfse-remover"),
+    ambiente: a => ipcRenderer.invoke("wm-nfse-ambiente", a === 1 ? 1 : 2),
+    numeracao: (serie, proximo) => ipcRenderer.invoke("wm-nfse-numeracao", { serie: String(serie || "").slice(0, 5), proximo: Number(proximo) }),
+    emitir: (pedido, fiscal) => ipcRenderer.invoke("wm-nfse-emitir", JSON.parse(JSON.stringify({ pedido, fiscal }))),
+  },
   alertaTelaInteira: d => ipcRenderer.send("wm-alerta", { tipo: ["atencao", "voz", "video"].includes(d?.tipo) ? d.tipo : "atencao", de: txt(d?.de, 60) }),
   fecharAlerta: () => ipcRenderer.send("wm-alerta-fim"),
   mostrar: () => ipcRenderer.send("wm-mostrar"),

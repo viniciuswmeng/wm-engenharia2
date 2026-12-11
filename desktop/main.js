@@ -14,6 +14,7 @@ const dentro = u => { try { const h = new URL(u).hostname; return new URL(u).pro
 const doSistema = u => { try { const x = new URL(u); return x.protocol === "https:" && x.hostname === DOMINIO; } catch { return false; } };
 
 let janela = null, bandeja = null, saindo = false;
+const nfse = require("./nfse.js");
 const icone = nativeImage.createFromPath(path.join(__dirname, "icone.png"));
 
 if (!app.requestSingleInstanceLock()) app.quit(); // só um WM aberto por vez
@@ -202,6 +203,7 @@ function criarBandeja() {
 }
 
 app.whenReady().then(() => {
+  nfse.registrar({ doSistema, janela: () => janela });
   // permissões: só o sistema WM pode pedir notificações, microfone/câmera (chamadas) e compartilhar a tela
   const PERMITIDAS = new Set(["notifications", "media", "display-capture", "clipboard-sanitized-write", "fullscreen", "pointerLock"]);
   session.defaultSession.setPermissionRequestHandler((wc, perm, ok, det) => ok(PERMITIDAS.has(perm) && doSistema(det.requestingUrl || wc.getURL())));

@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../supabase.js";
 import PedidosClaude from "./PedidosClaude.jsx";
+import CertificadoNfse from "./CertificadoNfse.jsx";
 
 const K = { mar: "#0a2557", azul: "#1565d8", sub: "#6b7a90", borda: "#e6ecf4", tx: "#0f1f3d", verde: "#16a34a", verm: "#b91c1c" };
 const COR = { ok: ["#dcfce7", "#166534"], erro: ["#fef3c7", "#92400e"], negado: ["#fee2e2", "#b91c1c"], limite: ["#fee2e2", "#b91c1c"] };
@@ -104,6 +105,7 @@ export default function PainelApiClaude() {
         )}
       </div>
 
+      <CertificadoNfse />
       <PedidosClaude />
       <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "4px 0 8px" }}>
         <div style={{ fontWeight: 700, color: K.tx, fontSize: 14, flex: 1 }}>Auditoria (últimas 100 chamadas)</div>

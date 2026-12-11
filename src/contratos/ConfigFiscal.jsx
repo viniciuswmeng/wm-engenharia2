@@ -4,12 +4,12 @@ import { supabase } from "../supabase.js";
 
 const K = { mar: "#0a2557", sub: "#6b7a90", borda: "#e6ecf4" };
 const FISCAL_PADRAO = { cnpj: "60.959.603/0001-47", razaoSocial: "Wilk Martins Engenharia Integrada LTDA", inscricaoMunicipal: "", regime: "Simples Nacional (ME/EPP)",
-  codigoTributacao: "", codigoNbs: "", aliquotaIss: "", municipio: "Governador Valadares", uf: "MG", ibge: "3127701", descricaoPadrao: "" };
+  codigoTributacao: "", codigoNbs: "", aliquotaIss: "", percentualTributosSN: "", municipio: "Governador Valadares", uf: "MG", ibge: "3127701", descricaoPadrao: "" };
 const CAMPOS = [
   ["razaoSocial", "Razão social", 2], ["cnpj", "CNPJ"], ["inscricaoMunicipal", "Inscrição municipal"],
   ["regime", "Regime tributário", 1, ["Simples Nacional (ME/EPP)", "MEI", "Lucro Presumido", "Lucro Real"]],
   ["codigoTributacao", "Código de tributação nacional", 1, null, "Ex.: 07.01.01 — confirmar com o contador"], ["codigoNbs", "Código NBS (opcional)"],
-  ["aliquotaIss", "Alíquota de ISS (%)", 1, null, "Ex.: 2,00"], ["municipio", "Município de incidência"], ["uf", "UF"], ["ibge", "Código IBGE do município"],
+  ["aliquotaIss", "Alíquota de ISS (%) — fora do Simples", 1, null, "Ex.: 2,00"], ["percentualTributosSN", "% aproximado de tributos do Simples (na nota)", 1, null, "Ex.: 6,00 — confirmar com o contador"], ["municipio", "Município de incidência"], ["uf", "UF"], ["ibge", "Código IBGE do município"],
   ["descricaoPadrao", "Descrição padrão do serviço (quando o contrato não tiver)", 2],
 ];
 const inp = { border: `1px solid ${K.borda}`, borderRadius: 8, padding: "8px 10px", fontSize: 13.5, fontFamily: "inherit", width: "100%", boxSizing: "border-box" };
@@ -24,6 +24,7 @@ export default function ConfigFiscal() {
   async function salvar() {
     const limpo = Object.fromEntries(Object.keys(FISCAL_PADRAO).map(k => [k, String(v[k] ?? "").trim().slice(0, 300)]));
     if (limpo.aliquotaIss && !/^\d{1,2}([.,]\d{1,2})?$/.test(limpo.aliquotaIss)) { setMsg("Alíquota inválida (use algo como 2,00)."); return; }
+    if (limpo.percentualTributosSN && !/^\d{1,2}([.,]\d{1,2})?$/.test(limpo.percentualTributosSN)) { setMsg("Percentual do Simples inválido (use algo como 6,00)."); return; }
     if (limpo.ibge && !/^\d{7}$/.test(limpo.ibge)) { setMsg("O código IBGE tem 7 números."); return; }
     const { error } = await supabase.from("config_sistema").upsert({ chave: "fiscal_wm", valor: limpo, atualizado_em: new Date().toISOString() });
     setMsg(error ? "Não salvou: " + error.message : "Salvo ✓");

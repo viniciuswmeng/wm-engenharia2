@@ -1,6 +1,7 @@
 // Pedidos criados pelo Claude (nota fiscal / pagamento). Só o aprovador confirma (a regra está no banco).
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../supabase.js";
+import { nfseApp } from "./nfseApp.js";
 
 const K = { mar: "#0a2557", sub: "#6b7a90", borda: "#e6ecf4", tx: "#0f1f3d" };
 const ROT = { aguardando_confirmacao: ["Aguardando você", "#dbeafe", "#1e40af"], precisa_revisao: ["Revisar", "#fef3c7", "#92400e"], confirmado: ["Confirmado", "#dcfce7", "#166534"],
@@ -42,6 +43,19 @@ export default function PedidosClaude() {
     if (error) { window.alert(error.message); return; }
     carregar();
   }
+  // emite no app do Windows (certificado local) e grava número/chave no pedido
+  async function emitirNota(p) {
+    const api = nfseApp(); if (!api) return;
+    setOcupado(p.id);
+    try {
+      const { data: cfg } = await supabase.from("config_sistema").select("valor").eq("chave", "fiscal_wm").maybeSingle();
+      const r = await api.emitir(p, cfg?.valor || {});
+      const { error } = await supabase.rpc("registrar_emissao_pedido", { p_id: p.id, p_numero: r.numero || "", p_chave: r.chave, p_data: r.data, p_ambiente: r.ambiente, p_dps: r.dps || "" });
+      if (error) window.alert(`A nota foi emitida (chave ${r.chave}), mas não consegui registrar no sistema: ${error.message}\nClique em Emitir de novo: o app não emite duas vezes, só registra.`);
+      else window.alert(r.ambiente === 2 ? `Nota de TESTE emitida (sem valor fiscal). Nº ${r.numero || "—"}.` : `NFS-e nº ${r.numero} emitida e registrada.${r.pdf ? " O PDF foi salvo em Documentos\\NFS-e WM." : ""}`);
+    } catch (e) { window.alert(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")); }
+    setOcupado(""); carregar();
+  }
   const pend = (lista || []).filter(p => ["aguardando_confirmacao", "precisa_revisao"].includes(p.status));
   return (
     <div style={{ marginBottom: 14 }}>
@@ -69,6 +83,10 @@ export default function PedidosClaude() {
                 {(p.alertas || []).length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 18, color: "#92400e", fontSize: 12.5 }}>{p.alertas.map((a, i) => <li key={i}>{a}</li>)}</ul>}
                 {aberto === p.id && <Detalhe p={p} />}
                 {p.observacao && aberto === p.id && <div style={{ fontSize: 12, color: K.sub, marginTop: 4 }}>Obs.: {p.observacao}</div>}
+                {p.tipo === "nota" && p.status === "confirmado" && (nfseApp()
+                  ? <button type="button" disabled={ocupado === p.id} onClick={() => emitirNota(p)} style={{ marginTop: 8, border: 0, background: "#0a2557", color: "#fff", borderRadius: 8, padding: "6px 14px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>🧾 Emitir NFS-e</button>
+                  : <div style={{ fontSize: 12, color: K.sub, marginTop: 6 }}>Para emitir, abra o sistema pelo app do Windows.</div>)}
+                {(p.resultado?.testes || []).length > 0 && <div style={{ fontSize: 11.5, color: K.sub, marginTop: 4 }}>Testes: {p.resultado.testes.map(t => `nº ${t.numero || "—"} (${dataBR(t.data)})`).join(", ")}</div>}
                 {p.status === "emitida" && <div style={{ fontSize: 12.5, marginTop: 4 }}>NFS-e nº <b>{p.resultado?.numero}</b> de {dataBR(p.resultado?.data)}{p.resultado?.linkPdf && /^https:\/\//.test(p.resultado.linkPdf) && <> · <a href={p.resultado.linkPdf} target="_blank" rel="noopener noreferrer">PDF</a></>}</div>}
                 {p.decidido_em && <div style={{ fontSize: 11.5, color: K.sub, marginTop: 3 }}>Decidido por {p.decidido_por} em {new Date(p.decidido_em).toLocaleString("pt-BR")}{p.motivo_decisao ? ` · ${p.motivo_decisao}` : ""}</div>}
                 {decidivel && (
