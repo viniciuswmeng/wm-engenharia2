@@ -83,6 +83,23 @@ async function pedidoClaude(id) {
   return { ok: true };
 }
 
+// Pix novo que NÃO virou pedido: aviso único ao aprovador (texto curto, sem links)
+async function avisoPix(b) {
+  const chave = String((b && b.chave) || "").slice(0, 120), sit = String((b && b.situacao) || "");
+  const rot = { sem_correspondencia: "Pix sem parcela correspondente", fora_do_padrao: "Aviso de Pix fora do padrão", erro: "Erro ao tratar um Pix" }[sit];
+  if (!rot || !/^[A-Za-z0-9._:@<>\-+=/]{6,120}$/.test(chave)) return { ok: false };
+  const resumo = String((b && b.resumo) || "").replace(/[<>]/g, "").replace(/https?:\/\/\S+/gi, "[link]").slice(0, 200);
+  const html = `<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:auto"><div style="background:#0a2557;color:#fff;padding:16px 20px;border-radius:10px 10px 0 0"><div style="font-size:12px;letter-spacing:2px;opacity:.8">CLAUDE · PIX</div><div style="font-size:18px;font-weight:800;margin-top:4px">${esc(rot)}</div></div><div style="border:1px solid #e5e7eb;border-top:none;padding:16px 20px;border-radius:0 0 10px 10px;font-size:14px;color:#1f2937"><p style="margin:0 0 10px">${esc(resumo || "—")}</p><p style="margin:0;color:#6b7280;font-size:12.5px">Nenhum pedido foi criado. Se for de um cliente, lance o pagamento à mão no Financeiro do projeto.</p></div></div>`;
+  const key = process.env.RESEND_API_KEY;
+  if (key) await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: FROM, reply_to: responderPara(), to: APROVADORES, subject: `💸 ${rot}`, html }) }).catch(() => {});
+  try {
+    const u = await fetch(`${SUPABASE_URL}/rest/v1/usuarios?select=id,email&email=in.(${APROVADORES.map(encodeURIComponent).join(",")})`, { headers: cabecalhosSb() });
+    for (const x of (u.ok ? await u.json() : [])) await enviarParaUsuario(x.id, { title: `💸 ${rot}`, body: resumo || "Nenhum pedido criado.", url: "/", tag: "wm-pix-" + chave }).catch(() => {});
+  } catch { /* sem push */ }
+  return { ok: true };
+}
+
 async function auditoria(req) {
   if (!temChaveServico()) return { ok: false, aviso: "sem chave de serviço" };
   const r = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?per_page=200`, { headers: cabecalhosSb() });
@@ -123,6 +140,7 @@ export default async function handler(req, res) {
     if (acao === "alertar") { await alertar(req.body); return res.status(200).json({ ok: true }); }
     if (acao === "auditoria") return res.status(200).json(await auditoria(req));
     if (acao === "pedido_claude") return res.status(200).json(await pedidoClaude(req.body && req.body.id));
+    if (acao === "aviso_pix") return res.status(200).json(await avisoPix(req.body));
     return res.status(400).json({ error: "Ação desconhecida" });
   } catch (e) {
     console.error("alerta-seguranca:", e);

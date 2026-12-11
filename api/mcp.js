@@ -381,11 +381,11 @@ async function inserirPedido(reg) {
   const [ja] = await ler(`api_pedidos?select=*&chave_idempotencia=eq.${encodeURIComponent(reg.chave_idempotencia)}&limit=1`);
   return { pedido: ja, repetido: true };
 }
-async function avisarAprovador(origem, id) {
+async function avisarAprovador(origem, id, aviso) {
   const s = String(process.env.CRON_SECRET || "").trim();
   if (!s) return;
   await fetch(`${origem}/api/alerta-seguranca`, { method: "POST", headers: { "Content-Type": "application/json", authorization: `Bearer ${s}` },
-    body: JSON.stringify({ acao: "pedido_claude", id }), signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined }).catch(() => {});
+    body: JSON.stringify(aviso ? { acao: "aviso_pix", ...aviso } : { acao: "pedido_claude", id }), signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined }).catch(() => {});
 }
 // o nome do pagador bate com o do cliente? (primeiro e último nome, sem acento)
 function mesmoNome(a, b) {
@@ -541,7 +541,15 @@ FERRAMENTAS.registrar_aviso_processado = {
     situacao: { tipo: "string", enum: ["pedido_criado", "sem_correspondencia", "fora_do_padrao", "erro"], obrigatorio: true, desc: "Como o aviso terminou" },
     resumo: { tipo: "string", max: 300, desc: "Uma linha: valor, pagador, data e o que foi feito" },
   },
-  async rodar(a) { return { dados: { ok: true, chave: a.chave_idempotencia, situacao: a.situacao }, ids: [a.chave_idempotencia.slice(0, 40)] }; },
+  async rodar(a, ctx) {
+    // Pix novo SEM pedido (sem correspondência, fora do padrão, erro): avisa o Jonathan uma vez.
+    // Quando há pedido, o aviso já sai na criação do pedido.
+    if (a.situacao !== "pedido_criado") {
+      const [ja] = await ler(`api_auditoria?select=id&ferramenta=eq.registrar_aviso_processado&resultado=eq.ok&parametros->>chave_idempotencia=eq.${encodeURIComponent(a.chave_idempotencia)}&limit=1`).catch(() => [null]);
+      if (!ja) ctx.depois = () => avisarAprovador(ctx.origem, null, { chave: a.chave_idempotencia, situacao: a.situacao, resumo: a.resumo || "" });
+    }
+    return { dados: { ok: true, chave: a.chave_idempotencia, situacao: a.situacao }, ids: [a.chave_idempotencia.slice(0, 40)] };
+  },
 };
 FERRAMENTAS.avisos_processados = {
   escopo: "leitura",
@@ -615,8 +623,8 @@ export default async function handler(req) {
       await auditar({ chave: chave.id, ferramenta: nome, escopo: f.escopo, resultado: "erro", ip, erro: e.message, parametros: params?.arguments, duracao: Date.now() - inicio });
       return rpcOk(id, { content: [{ type: "text", text: e.message }], isError: true });
     }
-    let r;
-    try { r = await f.rodar(args, { chave, origem: new URL(req.url).origin }); }
+    let r; const ctx = { chave, origem: new URL(req.url).origin };
+    try { r = await f.rodar(args, ctx); }
     catch (e) {
       const m = /^banco /.test(e.message) ? "Erro ao consultar o banco de dados." : e.message;
       await auditar({ chave: chave.id, ferramenta: nome, escopo: f.escopo, resultado: "erro", ip, erro: e.message, parametros: args, duracao: Date.now() - inicio });
@@ -625,6 +633,7 @@ export default async function handler(req) {
     // sem auditoria, sem resposta: os dados só saem se o registro foi gravado
     const ok = await auditar({ chave: chave.id, ferramenta: nome, escopo: f.escopo, resultado: "ok", ip, parametros: args, ids: r.ids, itens: (r.ids || []).length, duracao: Date.now() - inicio });
     if (!ok) return rpcOk(id, { content: [{ type: "text", text: "Auditoria indisponível; por segurança, nenhum dado foi enviado. Verifique se o SQL api_claude.sql foi rodado." }], isError: true });
+    if (ctx.depois) await ctx.depois();
     return rpcOk(id, { content: [{ type: "text", text: JSON.stringify(r.dados) }], structuredContent: r.dados, isError: false });
   } catch {
     return rpcErro(id, -32603, "Erro interno.");
