@@ -8,7 +8,7 @@
 //   • Validação de entrada, limite de requisições por chave e auditoria de tudo (api_auditoria).
 //   • Intec: o módulo Obras não é lido; tarefas de obras da Intec são excluídas.
 import { cabecalhosSb, temChaveServico } from "./_sb.js";
-import { iguais } from "./_auth.js";
+import { autenticar } from "./_chaves.js";
 import { registrar, ipDe } from "./_seguranca.js";
 import { calcularPagamento, parcelasDoForm, numBR, textoVencimento } from "../src/contratos/pagamento.js";
 
@@ -27,11 +27,6 @@ const digitos = s => String(s ?? "").replace(/\D/g, "");
 const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
 const ehIntec = (...campos) => campos.some(c => /\bintec\b/i.test(String(c || "")));
 
-async function sha256hex(txt) {
-  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt));
-  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
-}
-
 async function rest(caminho, opcoes = {}) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/${caminho}`, { ...opcoes, headers: cabecalhosSb({ "Content-Type": "application/json", ...(opcoes.headers || {}) }) });
   if (!r.ok) throw new Error(`banco ${r.status}`);
@@ -41,23 +36,6 @@ const ler = async caminho => (await rest(caminho)).json();
 async function contar(caminho) {
   const r = await rest(caminho, { headers: { Prefer: "count=exact", Range: "0-0" } });
   return Number((r.headers.get("content-range") || "").split("/")[1]) || 0;
-}
-
-// ─── chave do Claude ─────────────────────────────────────────────────────────
-// WM_API_CHAVES="claude1:leitura:<sha256 do token inteiro>;claude2:leitura+escrita:<hash>"
-function chavesCadastradas() {
-  return String(process.env.WM_API_CHAVES || "").split(/[;\n]+/).map(s => s.trim()).filter(Boolean).map(s => {
-    const [id, escopos, hash] = s.split(":").map(x => (x || "").trim());
-    return { id, escopos: (escopos || "").split("+").filter(Boolean), hash: (hash || "").toLowerCase() };
-  }).filter(c => /^[a-z0-9]{3,16}$/.test(c.id) && /^[0-9a-f]{64}$/.test(c.hash) && c.escopos.length);
-}
-async function autenticar(req) {
-  const h = String(req.headers.get("authorization") || "");
-  const m = h.match(/^Bearer\s+(wmk_([a-z0-9]{3,16})_[A-Za-z0-9_-]{32,64})$/);
-  if (!m) return null;
-  const chave = chavesCadastradas().find(c => c.id === m[2]);
-  if (!chave) return null;
-  return iguais(await sha256hex(m[1]), chave.hash) ? { id: chave.id, escopos: chave.escopos } : null;
 }
 
 // ─── auditoria e limites ─────────────────────────────────────────────────────
@@ -327,7 +305,9 @@ export default async function handler(req) {
   if (!chave) {
     await registrar(req, "api_negado", { origem: "api_claude" });
     await auditar({ ferramenta: "(autenticação)", resultado: "negado", ip, erro: "chave ausente ou inválida" });
-    return json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Não autorizado." } }, 401);
+    const origem = new URL(req.url).origin;
+    return json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Não autorizado." } }, 401,
+      { "WWW-Authenticate": `Bearer resource_metadata="${origem}/.well-known/oauth-protected-resource"` });
   }
   const tam = Number(req.headers.get("content-length") || 0);
   if (tam > MAX_CORPO) return rpcErro(null, -32600, "Requisição grande demais.", 413);

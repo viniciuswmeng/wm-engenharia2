@@ -91,8 +91,8 @@ export default function PainelApiClaude() {
               <div style={{ fontSize: 11.5, color: K.sub, marginTop: 3 }}>Para ter mais de uma chave, separe as linhas com ponto e vírgula. Para revogar, apague a linha e faça Redeploy.</div>
             </div>
             <div>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: K.tx, marginBottom: 4 }}>2. No Claude (conector personalizado → Request headers), cabeçalho <code>Authorization</code> com o valor:</div>
-              <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><div style={{ ...mono, flex: 1 }}>Bearer {nova.token}</div><Copiar texto={`Bearer ${nova.token}`} /></div>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: K.tx, marginBottom: 4 }}>2. Depois do Redeploy, no Claude: Configurações → Conectores → adicionar conector personalizado com o endereço acima. Quando abrir a página "Conectar o Claude ao sistema da WM", cole esta chave:</div>
+              <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><div style={{ ...mono, flex: 1 }}>{nova.token}</div><Copiar texto={nova.token} /></div>
             </div>
             <button type="button" onClick={() => setNova(null)} style={btn(false, { justifySelf: "start" })}>Já guardei — esconder</button>
           </div>
