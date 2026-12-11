@@ -277,10 +277,12 @@ export function ModalProjeto({projeto,onClose,onSave,onExcluir,modo,usuarios=[],
   };
 
   const [novaPausa, setNovaPausa] = useState({inicio:"", motivo:""});
-  const [np,setNp]=useState({desc:"",valor:"",pago:false});
+  const [np,setNp]=useState({desc:"",valor:"",pago:false,vencimento:""});
+  const hojeISO=()=>new Date().toLocaleDateString("sv-SE");
   const s=(k,v)=>setForm(f=>({...f,[k]:v}));
-  const addP=()=>{if(!np.desc||!np.valor)return;s("parcelas",[...(form.parcelas||[]),{...np,valor:parseFloat(np.valor)}]);setNp({desc:"",valor:"",pago:false});};
-  const togP=i=>{const p=[...form.parcelas];p[i]={...p[i],pago:!p[i].pago};s("parcelas",p);};
+  const addP=()=>{if(!np.desc||!np.valor)return;s("parcelas",[...(form.parcelas||[]),{...np,valor:parseFloat(np.valor),...(np.vencimento?{}:{vencimento:undefined}),...(np.pago?{pagoEm:hojeISO()}:{})}]);setNp({desc:"",valor:"",pago:false,vencimento:""});};
+  const togP=i=>{const p=[...form.parcelas];const pago=!p[i].pago;p[i]={...p[i],pago,pagoEm:pago?(p[i].pagoEm||hojeISO()):undefined};s("parcelas",p);};
+  const setPC=(i,k,v)=>{const p=[...form.parcelas];p[i]={...p[i],[k]:v||undefined};s("parcelas",p);};
   const delP=i=>s("parcelas",(form.parcelas||[]).filter((_,x)=>x!==i));
   const rec=(form.parcelas||[]).reduce((a,p)=>a+(p.pago?p.valor:0),0);
   const pend=(form.parcelas||[]).reduce((a,p)=>a+(!p.pago?p.valor:0),0);
@@ -784,9 +786,15 @@ export function ModalProjeto({projeto,onClose,onSave,onExcluir,modo,usuarios=[],
             {(form.parcelas||[]).length>0&&(
               <div style={{marginBottom:12,display:"flex",flexDirection:"column",gap:6}}>
                 {(form.parcelas||[]).map((p,i)=>(
-                  <div key={i} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 12px",background:p.pago?"#f0fdf4":"#fefce8",borderRadius:8,border:`1px solid ${p.pago?"#86efac":"#fde68a"}`}}>
+                  <div key={i} style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:8,padding:"8px 12px",background:p.pago?"#f0fdf4":"#fefce8",borderRadius:8,border:`1px solid ${p.pago?"#86efac":"#fde68a"}`}}>
                     <input type="checkbox" checked={p.pago} onChange={()=>togP(i)} style={{width:14,height:14,cursor:"pointer"}}/>
-                    <span style={{flex:1,fontSize:13}}>{p.desc}</span>
+                    <span style={{flex:1,fontSize:13,minWidth:0}}>{p.desc}
+                      {!p.pago&&p.vencimento&&p.vencimento<hojeISO()&&<span style={{marginLeft:6,fontSize:11,fontWeight:700,color:C.vermelho}}>vencida</span>}
+                    </span>
+                    <label title="Vencimento" style={{fontSize:11,color:C.cinzaClaro,display:"flex",flexDirection:"column"}}>Vence
+                      <input type="date" value={p.vencimento||""} onChange={e=>setPC(i,"vencimento",e.target.value)} style={{fontSize:12,border:`1px solid ${C.cinzaCard}`,borderRadius:6,padding:"2px 4px"}}/></label>
+                    {p.pago&&<label title="Data do pagamento" style={{fontSize:11,color:C.cinzaClaro,display:"flex",flexDirection:"column"}}>Pago em
+                      <input type="date" value={p.pagoEm||""} onChange={e=>setPC(i,"pagoEm",e.target.value)} style={{fontSize:12,border:`1px solid ${C.cinzaCard}`,borderRadius:6,padding:"2px 4px"}}/></label>}
                     <span style={{fontWeight:700,color:p.pago?C.verde:C.amarelo}}>{fmt(p.valor)}</span>
                     <button onClick={()=>delP(i)} style={{background:"none",border:"none",color:C.vermelho,cursor:"pointer",fontSize:16,padding:"0 4px"}}>×</button>
                   </div>
@@ -798,9 +806,10 @@ export function ModalProjeto({projeto,onClose,onSave,onExcluir,modo,usuarios=[],
                 </div>
               </div>
             )}
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr auto auto",gap:8,alignItems:"end"}}>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr auto auto",gap:8,alignItems:"end"}}>
               <InpC label="Descrição" value={np.desc} onChange={v=>setNp(n=>({...n,desc:v}))} placeholder="Entrada..."/>
               <InpC label="Valor (R$)" value={np.valor} onChange={v=>setNp(n=>({...n,valor:v}))} type="number" placeholder="0,00"/>
+              <InpC label="Vencimento" value={np.vencimento} onChange={v=>setNp(n=>({...n,vencimento:v}))} type="date"/>
               <div style={{display:"flex",alignItems:"center",gap:6,paddingBottom:2}}>
                 <input type="checkbox" checked={np.pago} onChange={e=>setNp(n=>({...n,pago:e.target.checked}))} id="pg" style={{cursor:"pointer"}}/>
                 <label htmlFor="pg" style={{fontSize:12,cursor:"pointer",whiteSpace:"nowrap"}}>Já pago</label>

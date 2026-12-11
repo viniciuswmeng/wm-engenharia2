@@ -25,6 +25,7 @@ const rpcErro = (id, code, message, status = 200) => json({ jsonrpc: "2.0", id: 
 const semAcento = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 const digitos = s => String(s ?? "").replace(/\D/g, "");
 const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
+const hojeISO = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10); // horário de Brasília
 const ehIntec = (...campos) => campos.some(c => /\bintec\b/i.test(String(c || "")));
 
 async function rest(caminho, opcoes = {}) {
@@ -96,7 +97,7 @@ const esquemaJSON = esq => ({
 });
 
 // ─── leitura dos dados ───────────────────────────────────────────────────────
-const SEL_CONTRATO = "id,titulo,updated_at,nome:dados->>nomeCompleto,cpf:dados->>cpfCnpj,tipoPessoa:dados->>tipoPessoa,email:dados->>email,endereco:dados->>endereco,cidadeUF:dados->>cidadeUF,valorTotal:dados->>valorTotal,servicos:dados->servicos,descricao:dados->>descricaoEdificacao,pagamento:dados->pagamento,percEntrada:dados->>percEntrada,projetoId:dados->_fluxo->>projetoId,situacao:dados->_fluxo->>status,dataContrato:dados->>dataContrato";
+const SEL_CONTRATO = "id,titulo,updated_at,nome:dados->>nomeCompleto,cpf:dados->>cpfCnpj,tipoPessoa:dados->>tipoPessoa,email:dados->>email,endereco:dados->>endereco,cidadeUF:dados->>cidadeUF,valorTotal:dados->>valorTotal,servicos:dados->servicos,descricao:dados->>descricaoEdificacao,pagamento:dados->pagamento,percEntrada:dados->>percEntrada,telefone:dados->>telefone,nota:dados->nota,projetoId:dados->_fluxo->>projetoId,situacao:dados->_fluxo->>status,dataContrato:dados->>dataContrato";
 const SEL_PROJETO = "id,codigo,cliente,tipo,status,progresso,disciplinas,responsavel,coresponsavel,ano,data_contrato,data_entrega_prevista,data_entrega_real,tem_contrato,parcelas,obs";
 
 async function contratos() {
@@ -116,10 +117,23 @@ function parcelasPlanejadas(c) {
 const resumoContrato = (c, comParcelas = true) => ({
   id: c.id, titulo: c.titulo || "", cliente: c.nome || "", cpfCnpj: c.cpf || "", tipoPessoa: c.tipoPessoa === "juridica" ? "jurídica" : "física",
   email: c.email || "", endereco: c.endereco || "", cidadeUF: c.cidadeUF || "", valorTotal: r2(numBR(c.valorTotal)),
+  telefone: c.telefone || "", enderecoNota: enderecoNota(c.nota), descricaoNota: String(c.nota?.descricao || ""),
+  retencoes: { issRetido: !!c.nota?.issRetido, outras: String(c.nota?.retencoes || "") },
   servicos: Array.isArray(c.servicos) ? c.servicos.slice(0, 20) : [], descricaoEdificacao: c.descricao || "",
   projetoId: c.projetoId || null, situacao: c.situacao || "rascunho", dataContrato: c.dataContrato || null, atualizadoEm: c.updated_at,
   ...(comParcelas ? { parcelasDoContrato: parcelasPlanejadas(c) } : {}),
 });
+function enderecoNota(n) {
+  if (!n || typeof n !== "object") return null;
+  const e = Object.fromEntries(["cep", "logradouro", "numero", "complemento", "bairro", "municipio", "uf", "ibge"].map(k => [k, String(n[k] || "").slice(0, 120)]));
+  return Object.values(e).some(Boolean) ? e : null;
+}
+// parcela do financeiro do projeto, com situação calculada (paga / aberta / vencida)
+const parcelaFin = (x, i) => {
+  const venc = /^\d{4}-\d{2}-\d{2}$/.test(x.vencimento || "") ? x.vencimento : null;
+  return { n: i + 1, descricao: x.desc || `Parcela ${i + 1}`, valor: r2(x.valor), vencimento: venc, pagoEm: x.pago ? (x.pagoEm || null) : null,
+    situacao: x.pago ? "paga" : venc && venc < hojeISO() ? "vencida" : "aberta" };
+};
 function financeiro(p) {
   const l = Array.isArray(p.parcelas) ? p.parcelas : [];
   const total = r2(l.reduce((a, x) => a + (Number(x.valor) || 0), 0)), recebido = r2(l.reduce((a, x) => a + (x.pago ? Number(x.valor) || 0 : 0), 0));
@@ -188,11 +202,11 @@ const FERRAMENTAS = {
   },
   listar_parcelas: {
     escopo: "leitura",
-    descricao: "Parcelas de um contrato ou projeto: o plano do contrato (valor e regra de vencimento) e o controle financeiro do projeto (pago / em aberto). Etapa 1: ainda não há data de vencimento nem data de pagamento.",
+    descricao: "Parcelas de um contrato ou projeto: o plano do contrato (valor e regra de vencimento) e o financeiro do projeto (valor, vencimento, situação paga/aberta/vencida e data do pagamento).",
     esquema: {
       contrato_id: { tipo: "number", min: 1, max: 1e12, desc: "Id do contrato" },
       projeto: { tipo: "string", max: 40, desc: "Id ou código do projeto" },
-      status: { tipo: "string", enum: ["aberta", "paga", "todas"], desc: "Filtro das parcelas do financeiro (padrão: todas)" },
+      status: { tipo: "string", enum: ["aberta", "vencida", "paga", "todas"], desc: "Filtro das parcelas do financeiro (padrão: todas; 'aberta' inclui as vencidas)" },
     },
     async rodar({ contrato_id, projeto, status = "todas" }) {
       if (!contrato_id && !projeto) throw new Error("Informe contrato_id ou projeto.");
@@ -203,8 +217,8 @@ const FERRAMENTAS = {
       if (alvo) proj = ps.find(p => semAcento(p.id) === alvo || semAcento(p.codigo) === alvo) || null;
       if (projeto && !proj) throw new Error("Projeto não encontrado.");
       if (!contrato && proj) [contrato] = (await contratos()).filter(c => c.projetoId === proj.id);
-      const fin = (Array.isArray(proj?.parcelas) ? proj.parcelas : []).map((x, i) => ({ n: i + 1, descricao: x.desc || `Parcela ${i + 1}`, valor: r2(x.valor), situacao: x.pago ? "paga" : "aberta" }))
-        .filter(x => status === "todas" || x.situacao === status);
+      const fin = (Array.isArray(proj?.parcelas) ? proj.parcelas : []).map(parcelaFin)
+        .filter(x => status === "todas" || x.situacao === status || (status === "aberta" && x.situacao === "vencida"));
       return { dados: {
         contrato: contrato ? { id: contrato.id, cliente: contrato.nome, valorTotal: r2(numBR(contrato.valorTotal)), parcelas: parcelasPlanejadas(contrato) } : null,
         projeto: proj ? { id: proj.id, codigo: proj.codigo, cliente: proj.cliente, financeiro: financeiro(proj), parcelas: fin } : null,
@@ -251,14 +265,14 @@ const FERRAMENTAS = {
       const ligados = cs.filter(c => c.projetoId === p.id).map(c => resumoContrato(c));
       return { dados: {
         ...resumoProjeto(p), observacoes: String(p.obs || "").slice(0, 1000),
-        parcelas: (Array.isArray(p.parcelas) ? p.parcelas : []).map((x, i) => ({ n: i + 1, descricao: x.desc || "", valor: r2(x.valor), situacao: x.pago ? "paga" : "aberta" })),
+        parcelas: (Array.isArray(p.parcelas) ? p.parcelas : []).map(parcelaFin),
         contratos: ligados, arts, tarefasAbertas: tarefas,
       }, ids: [p.id, ...ligados.map(c => "c" + c.id)] };
     },
   },
   listar_pendencias: {
     escopo: "leitura",
-    descricao: "Pendências da WM: tarefas abertas (com vencimento), projetos concluídos sem ART registrada e projetos concluídos com parcelas em aberto.",
+    descricao: "Pendências da WM: tarefas abertas (com vencimento), projetos concluídos sem ART registrada, parcelas vencidas e projetos concluídos com parcelas em aberto.",
     esquema: {
       tipo: { tipo: "string", enum: ["tarefas", "arts", "parcelas", "todas"], desc: "Qual pendência (padrão: todas)" },
       limite: { tipo: "number", min: 1, max: 100, desc: "Máximo por grupo (padrão 30)" },
@@ -283,10 +297,62 @@ const FERRAMENTAS = {
         out.concluidosSemArt = concluidos.filter(p => !com.has(p.id)).slice(0, n).map(p => ({ id: p.id, codigo: p.codigo, cliente: p.cliente, entregaReal: p.data_entrega_real }));
       }
       if (tipo === "parcelas" || tipo === "todas") {
+        out.parcelasVencidas = ps.flatMap(p => (Array.isArray(p.parcelas) ? p.parcelas : []).map(parcelaFin).filter(x => x.situacao === "vencida").map(x => ({ projetoId: p.id, codigo: p.codigo, cliente: p.cliente, parcela: x.n, descricao: x.descricao, valor: x.valor, vencimento: x.vencimento })))
+          .sort((a, b) => a.vencimento.localeCompare(b.vencimento)).slice(0, n);
         out.concluidosComParcelaEmAberto = concluidos.filter(p => financeiro(p).emAberto > 0.009).slice(0, n).map(p => ({ id: p.id, codigo: p.codigo, cliente: p.cliente, emAberto: financeiro(p).emAberto }));
       }
       return { dados: out, ids };
     },
+  },
+};
+
+// ─── preparar_nota (só leitura: monta os dados da NFS-e e diz o que falta) ────
+FERRAMENTAS.preparar_nota = {
+  escopo: "leitura",
+  descricao: "Monta os dados da NFS-e nacional para um contrato (e, se informada, uma parcela do financeiro do projeto ligado): prestador (WM), tomador, serviço, tributação e valor. Lista os campos que faltam. Não emite nada.",
+  esquema: {
+    contrato_id: { tipo: "number", min: 1, max: 1e12, obrigatorio: true, desc: "Id do contrato" },
+    parcela: { tipo: "number", min: 1, max: 60, desc: "Número da parcela no financeiro do projeto (opcional; sem ela usa o valor total do contrato)" },
+  },
+  async rodar({ contrato_id, parcela }) {
+    const c = (await contratos()).find(x => Number(x.id) === contrato_id);
+    if (!c) throw new Error("Contrato não encontrado.");
+    const [cfg] = await ler("config_sistema?select=valor&chave=eq.fiscal_wm&limit=1").catch(() => []);
+    const f = cfg?.valor || {};
+    const proj = c.projetoId ? (await projetos()).find(p => p.id === c.projetoId) || null : null;
+    let valor = r2(numBR(c.valorTotal)), parc = null;
+    if (parcela) {
+      const l = (Array.isArray(proj?.parcelas) ? proj.parcelas : []).map(parcelaFin);
+      parc = l.find(x => x.n === Math.floor(parcela));
+      if (!parc) throw new Error("Parcela não encontrada no financeiro do projeto ligado a este contrato.");
+      valor = parc.valor;
+    }
+    const end = enderecoNota(c.nota) || {};
+    const doc = digitos(c.cpf), pj = c.tipoPessoa === "juridica";
+    const descricao = String(c.nota?.descricao || "") || String(f.descricaoPadrao || "");
+    const dados = {
+      prestador: { razaoSocial: f.razaoSocial || "", cnpj: f.cnpj || "", inscricaoMunicipal: f.inscricaoMunicipal || "", regime: f.regime || "" },
+      tomador: { nome: c.nome || "", tipoPessoa: pj ? "jurídica" : "física", cpfCnpj: c.cpf || "", email: c.email || "", telefone: c.telefone || "", endereco: end },
+      servico: { descricao, codigoTributacaoNacional: f.codigoTributacao || "", codigoNbs: f.codigoNbs || "", municipioIncidencia: f.municipio ? `${f.municipio}/${f.uf || ""}` : "", ibgeIncidencia: f.ibge || "" },
+      tributacao: { aliquotaIss: f.aliquotaIss || "", issRetido: !!c.nota?.issRetido, outrasRetencoes: String(c.nota?.retencoes || "") },
+      valor, parcela: parc, contrato: { id: c.id, titulo: c.titulo || "", valorTotal: r2(numBR(c.valorTotal)) }, projeto: proj ? { id: proj.id, codigo: proj.codigo } : null,
+    };
+    const falta = [];
+    const exige = (ok, nome) => { if (!ok) falta.push(nome); };
+    exige(dados.prestador.cnpj && dados.prestador.razaoSocial, "dados fiscais da WM (Configurações)");
+    exige(dados.prestador.inscricaoMunicipal, "inscrição municipal da WM");
+    exige(dados.servico.codigoTributacaoNacional, "código de tributação nacional (Configurações)");
+    exige(dados.tributacao.aliquotaIss, "alíquota de ISS (Configurações)");
+    exige(dados.tomador.nome, "nome/razão social do tomador");
+    exige(doc.length === (pj ? 14 : 11), "CPF/CNPJ do tomador válido");
+    exige(dados.tomador.email, "e-mail do tomador");
+    exige(dados.tomador.telefone, "telefone do tomador");
+    exige(end.cep && end.logradouro && end.numero && end.bairro && end.municipio && end.uf, "endereço do tomador separado (CEP, rua, número, bairro, município, UF)");
+    exige(/^\d{7}$/.test(end.ibge || ""), "código IBGE do município do tomador");
+    exige(descricao, "descrição do serviço na nota");
+    exige(valor > 0, "valor");
+    if (parc && parc.situacao === "paga" && !parc.pagoEm) falta.push("data do pagamento da parcela");
+    return { dados: { ...dados, pronto: !falta.length, faltando: falta }, ids: ["c" + c.id] };
   },
 };
 

@@ -7,6 +7,7 @@ import { pdfAssinadoDe, vendor as vendorAssinatura } from "../portal/assinaturaD
 import SeletorOrcamento from "../fluxo/SeletorOrcamento.jsx";
 import { orcamentoParaContrato } from "../fluxo/fluxo.js";
 import PagamentoEditor from "../contratos/PagamentoEditor.jsx";
+import DadosNota from "../contratos/DadosNota.jsx";
 import { calcularPagamento, clausulaPagamento, parcelasDoForm, resumoPagamento } from "../contratos/pagamento.js";
 import { Btn, C_CONTRATO, Card, DRIVE_ROOT_ID, InpC, SecC, SelC, TIPOS } from "../nucleo.jsx";
 import Icone from "../ui/Icone.jsx";
@@ -426,7 +427,7 @@ body{width:210mm;margin:0 auto;padding:6mm 0;color:#1a1a1a;-webkit-print-color-a
 
   const passos = [{n:1,label:"Cliente",sub:"Dados do contratante"},{n:2,label:"Projeto",sub:"Serviços e escopo"},{n:3,label:"Valores",sub:"Pagamento e prazos"},{n:4,label:"Finalizar",sub:"Assinatura"}];
   const [buscaLista, setBuscaLista] = useState("");
-  const novoContrato = () => {setContratoId(null);setForm(f=>({...f,nomeCompleto:"",cpfCnpj:"",endereco:"",email:"",servicos:[],descricaoEdificacao:"",areaTotal:"",numPavimentos:"",cidadeUF:"",enderecoObra:"",valorTotal:"",dataContrato:hoje,dataAssinatura:hoje,_fluxo:undefined}));setMostrarLista(false);setPasso(1);setGerado(false);};
+  const novoContrato = () => {setContratoId(null);setForm(f=>({...f,nomeCompleto:"",cpfCnpj:"",endereco:"",email:"",telefone:"",nota:{},servicos:[],descricaoEdificacao:"",areaTotal:"",numPavimentos:"",cidadeUF:"",enderecoObra:"",valorTotal:"",dataContrato:hoje,dataAssinatura:hoje,_fluxo:undefined}));setMostrarLista(false);setPasso(1);setGerado(false);};
   const listaFiltrada = lista.filter(i=>!buscaLista.trim()||String(i.titulo||"").toLowerCase().includes(buscaLista.trim().toLowerCase()));
   const nAssinados = lista.filter(i=>i.dados?._fluxo?.status==="assinado").length;
   const chip = (txt,bg,cor) => <span style={{fontSize:11.5,fontWeight:700,background:bg,color:cor,borderRadius:20,padding:"3px 9px",whiteSpace:"nowrap",display:"inline-flex",alignItems:"center",gap:4}}>{txt}</span>;
@@ -539,6 +540,7 @@ body{width:210mm;margin:0 auto;padding:6mm 0;color:#1a1a1a;-webkit-print-color-a
           <div style={{display:"flex",flexWrap:"wrap",gap:16,marginTop:16}}>
             <InpC label="E-mail do Contratante" val={form.email} onChange={v=>set("email",v)} placeholder="email@exemplo.com" full/>
           </div>
+          <DadosNota form={form} set={set}/>
         </>}
 
         {passo===2&&<>
