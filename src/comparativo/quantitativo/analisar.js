@@ -77,7 +77,8 @@ export function classificar(elementos, contexto) {
 // itens: [{ s, x, y, h }] com y crescendo para cima (coordenadas do PDF)
 export function analisarPagina(itens, n = 1) {
   const it = itens.map(i => ({ ...i, s: String(i.s).trim() })).filter(i => i.s);
-  const titulos = it.filter(i => i.h >= 14 && i.s.length > 8 && /[A-Z]{4}/.test(sem(i.s))).map(i => i.s);
+  // notas da prancha ("1- PILARES… PISCINA= 4,0 cm…") não contam como título (senão uma escada virava piscina)
+  const titulos = it.filter(i => i.h >= 14 && i.s.length > 8 && /[A-Z]{4}/.test(sem(i.s)) && !NOTA.test(i.s)).map(i => i.s);
   const carimbo = it.filter(i => /DETALHAMENTO|PLANTA DE F[OÔ]RMA|ARMA[ÇC]|ESCADA|PILARES|VIGAS|LAJES|SAPATAS|FUNDA/i.test(i.s) && i.s.length < 70).map(i => i.s);
   const resumos = it.filter(i => /resumo do a[çc]o/i.test(sem(i.s).replace("aco", "aço")) || /resumo do aco/i.test(sem(i.s)));
   const relacoes = it.filter(i => /relacao do aco/i.test(sem(i.s)));
@@ -144,7 +145,8 @@ export function analisarPagina(itens, n = 1) {
       const cabRel = it.filter(i => i.y < rel.y && i.y > rel.y - 40 && Math.abs(i.x - rel.x) < 300);
       const el = cabRel.find(i => /^ELEMENTO/i.test(i.s));
       // relação acima do resumo: elementos entre o cabeçalho e o resumo; lado a lado: a coluna desce até o fim da relação
-      const yMin = Math.abs(rel.y - R.y) < 40 ? el.y - 450 : R.y + 6;
+      // (sem a coluna ELEMENTO no cabeçalho, segue sem elementos e classifica pelo título)
+      const yMin = el && Math.abs(rel.y - R.y) < 40 ? el.y - 450 : R.y + 6;
       if (el) elementos = [...new Set(it.filter(i => i.y < el.y - 4 && i.y > yMin && Math.abs(i.x - el.x) < 30 && /^(\d+\s*x\s*)?[A-Za-z]{1,12}[\d.]*[a-z]?$/.test(i.s.replace(/\s/g, "")) && !/^(CA\d+|ESC|ELEMENTO)$/i.test(i.s)).sort((a, b) => b.y - a.y).map(i => i.s))];
     }
     // volume de concreto escrito fora do quadro (ex.: "Vol. de concreto total (C-30) = 6,16 m3" ao lado da tabela)
