@@ -89,6 +89,10 @@ export function analisarPagina(itens, n = 1) {
     const cab = dHdr ? it.filter(i => Math.abs(i.y - dHdr.y) <= 3 && i.x >= dHdr.x - 80 && i.x <= dHdr.x + 200) : it.filter(i => i.y < R.y && i.y > R.y - 45 && Math.abs(i.x - R.x) < 160);
     const centro = i => i.x + i.s.length * (i.h || 8) * 0.27;
     const colunas = [["diam", /^DIAM/i], ["comp", /C\.?\s?TOTAL/i], ["peso", /PESO/i]].map(([k, re]) => { const h = cab.find(i => re.test(i.s)); return h ? { k, cx: centro(h) } : null; }).filter(Boolean);
+    // alguns quadros têm uma coluna a mais "QUANT + 10 % (Barras)" entre o comprimento e o peso: ela entra só para
+    // segurar os números dela (senão a quantidade de barras era lida como peso); quadros sem essa coluna ficam iguais
+    const hQt = colunas.length === 3 && cab.find(i => /^QUANT|BARRAS/i.test(i.s) && !/PESO/i.test(i.s));
+    const colBarras = hQt ? { k: "barras", cx: centro(hQt) } : null;
     const x0 = Math.min(...cab.map(i => i.x), R.x) - 60, x1 = Math.max(...cab.map(i => i.x + (i.s.length * (i.h || 8) * .55)), R.x + 150) + 40;
     // até o próximo resumo abaixo na mesma coluna
     const abaixo = resumos.filter(q => q !== R && q.y < R.y && Math.abs(q.x - R.x) < 200).map(q => q.y);
@@ -122,9 +126,9 @@ export function analisarPagina(itens, n = 1) {
       if (!tipo || (!tr && nums.length < 3) || (tr && nums.length < 2)) continue;
       let diam, comp, peso;
       if (colunas.length === 3) {
-        const v = {};
+        const v = {}, cols = colBarras ? [...colunas, colBarras] : colunas;
         [...nums, ...(tr ? [tr] : [])].forEach(i => {
-          const col = colunas.reduce((m, c) => (Math.abs(c.cx - centro(i)) < Math.abs(m.cx - centro(i)) ? c : m));
+          const col = cols.reduce((m, c) => (Math.abs(c.cx - centro(i)) < Math.abs(m.cx - centro(i)) ? c : m));
           if (Math.abs(col.cx - centro(i)) < 60 && !v[col.k]) v[col.k] = i.s;
         });
         diam = v.diam; comp = numBR(v.comp); peso = numBR(v.peso);
