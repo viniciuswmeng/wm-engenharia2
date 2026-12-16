@@ -10,9 +10,20 @@ export const ETAPAS = [
   { id: "enviado",       rot: "Orçamento enviado",       curto: "Enviado",       cor: "#0e7490", bg: "#ecfeff" },
   { id: "aprovado",      rot: "Orçamento aprovado",      curto: "Aprovado",      cor: "#15803d", bg: "#f0fdf4" },
   { id: "negado",        rot: "Orçamento negado",        curto: "Negado",        cor: "#be123c", bg: "#fff1f2" },
+  { id: "ignorado",      rot: "Ignorado (sem resposta)", curto: "Ignorado",      cor: "#64748b", bg: "#f1f5f9" },
 ];
 export const ETAPA = Object.fromEntries(ETAPAS.map(e => [e.id, e]));
 export const ETAPAS_ABERTAS = ["pendente", "contato_feito", "em_elaboracao", "enviado"];
+
+// Tentativas de contato sem resposta: com MAX_TENTATIVAS seguidas o contato vira "ignorado".
+// Ficam no histórico como { acao: "tentativa", etapa, em, por } e contam só desde a última mudança de etapa.
+export const MAX_TENTATIVAS = 3;
+export function tentativasSemResposta(r) {
+  const h = Array.isArray(r?.historico) ? r.historico : [];
+  let n = 0;
+  for (let i = h.length - 1; i >= 0 && h[i]?.acao === "tentativa"; i--) n++;
+  return n;
+}
 
 // Prazos padrão (cada formulário pode mudar em Editar formulário → Alertas)
 export const ALERTAS_PADRAO = { ativo: true, pendenteHoras: 24, contatoFeitoDias: 3, elaboracaoDias: 5, enviadoDias: 7 };

@@ -66,7 +66,7 @@ alter table public.formulario_respostas add column if not exists responsavel_id 
 alter table public.formulario_respostas add column if not exists anotacoes      text not null default '';
 do $$ begin
   alter table public.formulario_respostas add constraint formulario_respostas_etapa_ck
-    check (etapa in ('pendente','contato_feito','em_elaboracao','enviado','aprovado','negado'));
+    check (etapa in ('pendente','contato_feito','em_elaboracao','enviado','aprovado','negado','ignorado'));
 exception when duplicate_object then null; end $$;
 do $$ begin
   alter table public.formulario_respostas add constraint formulario_respostas_anot_ck check (char_length(anotacoes) <= 5000);

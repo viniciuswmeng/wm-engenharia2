@@ -2,8 +2,8 @@
 // editor de perguntas e respostas recebidas. Os anexos dos clientes vão para a pasta do Drive do formulário.
 import { useEffect, useMemo, useState } from "react";
 import { idDoLinkDrive } from "../google/googleApi.js";
-import { TIPOS_CAMPO, apagarFormulario, apagarResposta, contarNovas, enviarAnexosResposta, faltaTabelaForm, linkTemporario, listarEmAberto, listarFormularios, listarRespostas, modeloContato, mudarEtapa, mudarStatus, novoId, salvarCamposResposta, salvarFormulario, slugDe, sincronizarAnexos } from "./dados.js";
-import { ETAPA, ETAPAS, ETAPAS_ABERTAS, alertaContato, cfgAlertas } from "./etapas.js";
+import { TIPOS_CAMPO, apagarFormulario, apagarResposta, contarNovas, enviarAnexosResposta, faltaTabelaForm, linkTemporario, listarEmAberto, listarFormularios, listarRespostas, modeloContato, mudarEtapa, mudarStatus, novoId, registrarTentativa, salvarCamposResposta, salvarFormulario, slugDe, sincronizarAnexos } from "./dados.js";
+import { ETAPA, ETAPAS, ETAPAS_ABERTAS, MAX_TENTATIVAS, alertaContato, cfgAlertas, tentativasSemResposta } from "./etapas.js";
 
 const K = { mar: "#0a2557", azul: "#1565d8", tx: "#0f1f3d", sub: "#6b7a90", borda: "#e6ecf4", fundo: "#f3f6fb", verde: "#16a34a", ambar: "#b45309", verm: "#be123c" };
 const btn = (tipo = "sec", extra = {}) => ({ display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 9, padding: "7px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", textDecoration: "none",
@@ -236,7 +236,7 @@ function EditorCampo({ c, i, total, anteriores, aberto, onAbrir, onChange, onMov
 
 // ── Respostas ──
 const ROT_STATUS = { nova: ["Nova", "#e9f1fd", "#1565d8"], vista: ["Vista", "#f1f5f9", "#475569"], arquivada: ["Arquivada", "#f1f5f9", "#94a3b8"], enviando: ["Envio incompleto", "#fffbeb", "#b45309"] };
-const FILTROS = [["abertos", "Em aberto"], ["alerta", "Com alerta"], ["aprovado", "Aprovados"], ["negado", "Negados"], ["arquivadas", "Arquivados"], ["todas", "Todos"]];
+const FILTROS = [["abertos", "Em aberto"], ["alerta", "Com alerta"], ["aprovado", "Aprovados"], ["negado", "Negados"], ["ignorado", "Ignorados"], ["arquivadas", "Arquivados"], ["todas", "Todos"]];
 function Respostas({ form, drive, avisar, usuarios, usuarioAtual, foco, onMudou }) {
   const [lista, setLista] = useState(null);
   const [aberta, setAberta] = useState(null);
@@ -252,6 +252,16 @@ function Respostas({ form, drive, avisar, usuarios, usuarioAtual, foco, onMudou 
     setOcupado("e" + r.id);
     try { const nv = await mudarEtapa(r, etapa, usuarioAtual?.nome); setLista(l => l.map(x => (x.id === r.id ? { ...x, ...nv } : x))); onMudou(); avisar(`${r.nome || "Contato"}: ${ETAPA[etapa].rot}.`); }
     catch (e) { avisar(e.message, false); } finally { setOcupado(""); }
+  };
+  const tentativa = async r => {
+    const n = tentativasSemResposta(r) + 1;
+    if (n >= MAX_TENTATIVAS && !window.confirm(`Esta é a ${n}ª tentativa sem resposta de ${r.nome || "este contato"}. Marcar como ignorado?`)) return;
+    setOcupado("t" + r.id);
+    try {
+      const { novo, ignora } = await registrarTentativa(r, usuarioAtual?.nome);
+      setLista(l => l.map(x => (x.id === r.id ? { ...x, ...novo } : x))); onMudou();
+      avisar(ignora ? `${r.nome || "Contato"}: ${n} tentativas sem resposta — marcado como ignorado.` : `${r.nome || "Contato"}: tentativa ${n} de ${MAX_TENTATIVAS} registrada.`);
+    } catch (e) { avisar(e.message, false); } finally { setOcupado(""); }
   };
   const salvarCampo = async (r, campos) => {
     try { await salvarCamposResposta(r.id, campos); setLista(l => l.map(x => (x.id === r.id ? { ...x, ...campos } : x))); onMudou(); }
@@ -315,6 +325,7 @@ function Respostas({ form, drive, avisar, usuarios, usuarioAtual, foco, onMudou 
             <button type="button" onClick={() => abrir(r)} aria-expanded={aberta === r.id} style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", border: "none", background: "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
               <span style={{ fontSize: 11.5, fontWeight: 700, background: bg, color: cor, borderRadius: 20, padding: "2px 9px", whiteSpace: "nowrap" }}>{rs}</span>
               <b style={{ flex: 1, minWidth: 0, color: K.tx, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.status === "nova" && <span title="Ainda não aberta" style={{ display: "inline-block", width: 8, height: 8, borderRadius: 4, background: K.azul, marginRight: 6 }} />}{r.nome || "Sem nome"}</b>
+              {tentativasSemResposta(r) > 0 && ETAPAS_ABERTAS.includes(etapaDe(r)) && <span title="Tentativas de contato sem resposta" style={{ fontSize: 11.5, fontWeight: 700, color: "#b45309", whiteSpace: "nowrap" }}>📞 {tentativasSemResposta(r)}/{MAX_TENTATIVAS} sem resposta</span>}
               {al && <span title={al.texto} style={{ fontSize: 11.5, fontWeight: 700, color: al.nivel === "urgente" ? "#dc2626" : "#b45309", whiteSpace: "nowrap" }}>⚠ {al.titulo}</span>}
               {r.responsavel_id && <span style={{ fontSize: 12, color: K.sub, whiteSpace: "nowrap" }}>👤 {(equipe.find(u => u.id === r.responsavel_id)?.nome || "").split(" ")[0]}</span>}
               {n > 0 && <span style={{ fontSize: 12, color: p ? K.ambar : K.verde }}>📎 {n}{p ? ` (${p} aguardando o Drive)` : " no Drive"}</span>}
@@ -329,6 +340,13 @@ function Respostas({ form, drive, avisar, usuarios, usuarioAtual, foco, onMudou 
                       <button key={e.id} type="button" role="radio" aria-checked={on} disabled={!!ocupado} onClick={() => trocarEtapa(r, e.id)}
                         style={{ border: `1.5px solid ${on ? e.cor : K.borda}`, background: on ? e.bg : "#fff", color: on ? e.cor : K.sub, borderRadius: 20, padding: "5px 11px", fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{on ? "✓ " : ""}{e.rot}</button>); })}
                   </div>
+                  {ETAPAS_ABERTAS.includes(etapaDe(r)) && (
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <button type="button" disabled={!!ocupado} onClick={() => tentativa(r)} style={btn("sec", { padding: "5px 11px", fontSize: 12.5 })}>
+                        {ocupado === "t" + r.id ? "Registrando…" : "📞 Tentei contato, não respondeu"}</button>
+                      <span style={{ fontSize: 12.5, color: tentativasSemResposta(r) ? "#b45309" : K.sub }}>
+                        {tentativasSemResposta(r) ? `${tentativasSemResposta(r)} de ${MAX_TENTATIVAS} tentativas sem resposta` : `Com ${MAX_TENTATIVAS} tentativas sem resposta, o contato vira ignorado`}</span>
+                    </div>)}
                   {al && <div style={{ fontSize: 12.5, fontWeight: 600, color: al.nivel === "urgente" ? "#dc2626" : "#b45309" }}>⚠ {al.titulo} — {al.texto}</div>}
                   <div style={{ display: "grid", gridTemplateColumns: "minmax(180px,260px) 1fr", gap: 8, alignItems: "start" }}>
                     <label><span style={{ ...rot, textTransform: "none" }}>Responsável</span>
@@ -342,7 +360,7 @@ function Respostas({ form, drive, avisar, usuarios, usuarioAtual, foco, onMudou 
                   </div>
                   {Array.isArray(r.historico) && r.historico.length > 0 && (
                     <div style={{ fontSize: 12, color: K.sub, display: "flex", gap: 10, flexWrap: "wrap" }}>
-                      {r.historico.slice(-6).map((h, k) => <span key={k}>{fmt(h.em)} · <b style={{ color: ETAPA[h.etapa]?.cor }}>{ETAPA[h.etapa]?.curto || h.etapa}</b>{h.por ? ` (${h.por.split(" ")[0]})` : ""}</span>)}
+                      {r.historico.slice(-6).map((h, k) => <span key={k}>{fmt(h.em)} · <b style={{ color: h.acao === "tentativa" ? "#b45309" : ETAPA[h.etapa]?.cor }}>{h.acao === "tentativa" ? `📞 Tentativa ${h.n || ""} sem resposta` : ETAPA[h.etapa]?.curto || h.etapa}</b>{h.por ? ` (${h.por.split(" ")[0]})` : ""}</span>)}
                     </div>)}
                 </div>
                 <div style={{ display: "grid", gap: 8 }}>

@@ -1,5 +1,5 @@
 // Formulários públicos (tipo Respondi) — lado da equipe: formulários, respostas e envio dos anexos para o Drive.
-import { ETAPAS_ABERTAS } from "./etapas.js";
+import { ETAPAS_ABERTAS, MAX_TENTATIVAS, tentativasSemResposta } from "./etapas.js";
 import { supabase } from "../supabase.js";
 import { criarPasta, enviarArquivo } from "../fluxo/drive.js";
 
@@ -78,8 +78,20 @@ export async function mudarEtapa(r, etapa, por) {
   const historico = [...(Array.isArray(r.historico) ? r.historico : []), { etapa, em, por: String(por || "").slice(0, 80) }].slice(-60);
   const novo = { etapa, etapa_em: em, historico, updated_at: em, ...(r.status === "nova" ? { status: "vista" } : {}) };
   const { error } = await supabase.from("formulario_respostas").update(novo).eq("id", r.id);
-  if (error) throw /etapa|historico/.test(error.message || "") ? new Error("Rode de novo o supabase/formularios.sql (faltam as colunas das etapas).") : error;
+  if (error) throw /etapa_ck|violates check/.test(error.message || "") ? new Error("Rode o supabase/formularios_ignorado.sql no Supabase (falta a etapa \"ignorado\").") : /etapa|historico/.test(error.message || "") ? new Error("Rode de novo o supabase/formularios.sql (faltam as colunas das etapas).") : error;
   return novo;
+}
+// Tentativa de contato sem resposta: entra no histórico e reinicia o prazo do alerta (etapa_em);
+// na MAX_TENTATIVAS-ésima seguida o contato passa para "ignorado"
+export async function registrarTentativa(r, por) {
+  const em = new Date().toISOString(), n = tentativasSemResposta(r) + 1;
+  const h = [...(Array.isArray(r.historico) ? r.historico : []), { acao: "tentativa", etapa: r.etapa || "pendente", n, em, por: String(por || "").slice(0, 80) }];
+  const ignora = n >= MAX_TENTATIVAS;
+  if (ignora) h.push({ etapa: "ignorado", em, por: String(por || "").slice(0, 80) });
+  const novo = { historico: h.slice(-60), etapa_em: em, updated_at: em, ...(ignora ? { etapa: "ignorado" } : {}), ...(r.status === "nova" ? { status: "vista" } : {}) };
+  const { error } = await supabase.from("formulario_respostas").update(novo).eq("id", r.id);
+  if (error) throw /etapa/.test(error.message || "") ? new Error("Rode o supabase/formularios_ignorado.sql no Supabase (falta a etapa \"ignorado\").") : error;
+  return { novo, n, ignora };
 }
 export async function salvarCamposResposta(id, campos) {
   const ok = {};
