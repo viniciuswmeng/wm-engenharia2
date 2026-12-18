@@ -5,7 +5,7 @@ import { useState } from "react";
 const K = { mar: "#0a2557", azul: "#1565d8", tx: "#0f1f3d", sub: "#6b7a90", borda: "#e6ecf4", fundo: "#f3f6fb", verde: "#16a34a", zap: "#1f9d55" };
 const ARTE = "/portal/arte-portal-cliente.jpg";
 const MANUAL = "/portal/manual-portal-cliente.pdf";
-const EMAIL = "projeto@wmengenhariaintegrada.com.br";
+const EMAIL = "projetos@wmengenhariaintegrada.com.br";
 
 const MODELOS = {
   completa: (link) => `Olá! Tudo bem?

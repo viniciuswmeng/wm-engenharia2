@@ -91,7 +91,7 @@ function desenhar() {
       ${st.sid === s.id ? painel(s) : ""}`).join("")}
     ${st.msg && !st.sid ? `<div class="msg ${st.msg.tipo}" role="status" style="margin-top:10px">${esc(st.msg.t)}</div>` : ""}
   </section>
-  <p class="prova">Assinatura eletrônica: cada signatário confirma a identidade com um código de uso único enviado ao seu e-mail. Registramos nome, CPF, data/hora, IP e navegador, e o código SHA-256 do arquivo, que garante que o documento assinado é o mesmo que foi enviado. Dúvidas: projeto@wmengenhariaintegrada.com.br · (33) 98416-1081.</p>`;
+  <p class="prova">Assinatura eletrônica: cada signatário confirma a identidade com um código de uso único enviado ao seu e-mail. Registramos nome, CPF, data/hora, IP e navegador, e o código SHA-256 do arquivo, que garante que o documento assinado é o mesmo que foi enviado. Dúvidas: projetos@wmengenhariaintegrada.com.br · (33) 98416-1081.</p>`;
   const c = document.getElementById("fCodigo"); if (c && st.fase === "codigo" && !document.activeElement?.matches("input")) document.getElementById("fNome")?.focus();
 }
 function painel(s) {
@@ -159,7 +159,7 @@ async function baixar() {
 (async () => {
   if (!/^[A-Za-z0-9_-]{24,64}$/.test(T)) { document.getElementById("app").innerHTML = `<div class="erroPg">Link incompleto. Confira se copiou o endereço inteiro.</div>`; return; }
   try { D = await api("GET"); desenhar(); }
-  catch (e) { document.getElementById("app").innerHTML = `<div class="erroPg"><h2 style="color:var(--mar);margin-bottom:8px">Documento indisponível</h2>${esc(e.message)}<br><br>Fale com a WM Engenharia: projeto@wmengenhariaintegrada.com.br · (33) 98416-1081</div>`; }
+  catch (e) { document.getElementById("app").innerHTML = `<div class="erroPg"><h2 style="color:var(--mar);margin-bottom:8px">Documento indisponível</h2>${esc(e.message)}<br><br>Fale com a WM Engenharia: projetos@wmengenhariaintegrada.com.br · (33) 98416-1081</div>`; }
 })();
 </script>
 </body>

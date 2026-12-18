@@ -133,6 +133,6 @@
           '<details><summary>Preciso mudar uma resposta depois que o formulário foi encerrado</summary><p>Fale com o responsável pelo projeto, que faz o ajuste para você.</p></details>' +
         '</div>' }
     ],
-    contato: { email: "projeto@wmengenhariaintegrada.com.br", whatsapp: "(33) 98416-1081", wa: "5533984161081", instagram: "@engenharia.wm" }
+    contato: { email: "projetos@wmengenhariaintegrada.com.br", whatsapp: "(33) 98416-1081", wa: "5533984161081", instagram: "@engenharia.wm" }
   };
 })();

@@ -139,7 +139,7 @@ export async function gerarPDFApresentacao({ baixar, projeto, versao, dados, aoP
     y += 8;
   });
   doc.line(xd, y - 4.2, xd + larg, y - 4.2);
-  fonte(F.sans, "normal", 7.5, CLARO); doc.text("projeto@wmengenhariaintegrada.com.br  ·  (33) 98416-1081", xd, H - 12);
+  fonte(F.sans, "normal", 7.5, CLARO); doc.text("projetos@wmengenhariaintegrada.com.br  ·  (33) 98416-1081", xd, H - 12);
 
   // ── planta geral ──
   const plantas = plantasDe(dados), folhasPlanta = [];
@@ -347,7 +347,7 @@ export async function gerarCapaImagem({ baixar, projeto, versao, dados, largura 
   const linha = yy => { ctx.beginPath(); ctx.moveTo(px(xd), px(yy)); ctx.lineTo(px(xd + larg), px(yy)); ctx.stroke(); };
   ficha.forEach(([k, v]) => { linha(y - 4.2); texto(k.toUpperCase(), xd, y, F.sans, 600, 6.8, CLARO, { esp: 0.7 }); texto(v, xd + larg, y, F.sans, 400, 9, [255, 255, 255], { align: "right" }); y += 8; });
   linha(y - 4.2);
-  texto("projeto@wmengenhariaintegrada.com.br  ·  (33) 98416-1081", xd, H - 12, F.sans, 400, 7.5, CLARO);
+  texto("projetos@wmengenhariaintegrada.com.br  ·  (33) 98416-1081", xd, H - 12, F.sans, 400, 7.5, CLARO);
   const blob = await new Promise(ok => cv.toBlob(ok, "image/jpeg", 0.9));
   const png = await new Promise(ok => cv.toBlob(ok, "image/png")); // para copiar (a área de transferência só aceita PNG)
   return { blob, png, nome: `Apresentacao_${String(titulo).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "_").slice(0, 40)}_${rotV}.jpg` };

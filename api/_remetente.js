@@ -9,5 +9,5 @@ export const remetente = () => {
 // Respostas aos e-mails do sistema vão para a caixa da WM (o noreply não tem caixa). Trocável por RESEND_REPLY_TO.
 export const responderPara = () => {
   const v = String(process.env.RESEND_REPLY_TO || "").trim();
-  return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(v) ? v : "projeto@wmengenhariaintegrada.com.br";
+  return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(v) ? v : "projetos@wmengenhariaintegrada.com.br";
 };

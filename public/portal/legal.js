@@ -2,7 +2,7 @@
 // Usado pelo aceite no primeiro acesso e pela aba "Privacidade" do portal (cliente.html).
 // Ao mudar o texto de forma relevante, troque a "versao": todos os clientes verão o aceite de novo.
 (function () {
-  var EMAIL = "projeto@wmengenhariaintegrada.com.br", FONE = "(33) 98416-1081";
+  var EMAIL = "projetos@wmengenhariaintegrada.com.br", FONE = "(33) 98416-1081";
   window.WM_LEGAL = {
     versao: "2026-11-19",
     atualizado: "19/11/2026",
