@@ -132,7 +132,9 @@ function montarInfDps({ pedido, fiscal, ambiente, serie, numero, cnpjCertificado
   const id = "DPS" + ibge + tpInsc + cnpjPrest.padStart(14, "0") + String(serie).padStart(5, "0") + String(numero).padStart(15, "0");
   const pAliq = op === "1" && /^\d{1,2}([.,]\d{1,2})?$/.test(String(fiscal.aliquotaIss || "")) ? Number(String(fiscal.aliquotaIss).replace(",", ".")).toFixed(2) : "";
   const pSN = /^\d{1,2}([.,]\d{1,2})?$/.test(String(fiscal.percentualTributosSN || "")) ? Number(String(fiscal.percentualTributosSN).replace(",", ".")).toFixed(2) : "";
-  const totTrib = op === "3" && pSN ? el("pTotTribSN", pSN) : el("indTotTrib", "0");
+  // ME/EPP do Simples (op 3): a Receita não aceita indTotTrib (erro E0712) — exige o % aproximado de tributos do Simples
+  if (op === "3" && !pSN) throw new Error("Preencha o \"% aproximado de tributos do Simples\" em Configurações → Dados fiscais da WM (a Receita exige para ME/EPP).");
+  const totTrib = op === "3" ? el("pTotTribSN", pSN) : el("indTotTrib", "0");
   const xml =
     `<infDPS xmlns="${NS_NFSE}" Id="${id}">` +
     el("tpAmb", String(ambiente)) + el("dhEmi", dh) + el("verAplic", "WM-Engenharia-" + app.getVersion()) +
