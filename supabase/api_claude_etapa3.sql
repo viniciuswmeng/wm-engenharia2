@@ -23,7 +23,7 @@ create table if not exists public.api_pedidos (
   status             text not null check (status in ('aguardando_confirmacao', 'precisa_revisao', 'confirmado', 'recusado', 'emitida', 'aplicado', 'cancelado')),
   chave_idempotencia text not null unique check (char_length(chave_idempotencia) between 6 and 160),
   chave_id           text not null default '',
-  contrato_id        bigint,
+  contrato_id        text,   -- id do contrato (UUID no banco atual; ver api_claude_contrato_uuid.sql)
   projeto_id         text,
   parcela            integer check (parcela between 1 and 60),
   valor              numeric(14,2) not null check (valor > 0 and valor < 100000000),

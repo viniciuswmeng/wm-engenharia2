@@ -102,6 +102,9 @@ const esquemaJSON = esq => ({
 const SEL_CONTRATO = "id,titulo,updated_at,nome:dados->>nomeCompleto,cpf:dados->>cpfCnpj,tipoPessoa:dados->>tipoPessoa,email:dados->>email,endereco:dados->>endereco,cidadeUF:dados->>cidadeUF,valorTotal:dados->>valorTotal,servicos:dados->servicos,descricao:dados->>descricaoEdificacao,pagamento:dados->pagamento,percEntrada:dados->>percEntrada,telefone:dados->>telefone,nota:dados->nota,projetoId:dados->_fluxo->>projetoId,situacao:dados->_fluxo->>status,dataContrato:dados->>dataContrato";
 const SEL_PROJETO = "id,codigo,cliente,tipo,status,progresso,disciplinas,responsavel,coresponsavel,ano,data_contrato,data_entrega_prevista,data_entrega_real,tem_contrato,parcelas,obs";
 
+// id de contrato: número (tabela antiga) ou UUID (como está no banco hoje)
+const ID_CONTRATO = /^(\d{1,12}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const mesmoContrato = (id, alvo) => String(id).toLowerCase() === String(alvo).toLowerCase();
 async function contratos() {
   const l = await ler(`contratos?select=${SEL_CONTRATO}&order=updated_at.desc&limit=1000`);
   return l.filter(c => !ehIntec(c.nome, c.titulo));
@@ -206,14 +209,14 @@ const FERRAMENTAS = {
     escopo: "leitura",
     descricao: "Parcelas de um contrato ou projeto: o plano do contrato (valor e regra de vencimento) e o financeiro do projeto (valor, vencimento, situação paga/aberta/vencida e data do pagamento).",
     esquema: {
-      contrato_id: { tipo: "number", min: 1, max: 1e12, desc: "Id do contrato" },
+      contrato_id: { tipo: "string", max: 40, padrao: ID_CONTRATO, formato: "número ou UUID do contrato", desc: "Id do contrato" },
       projeto: { tipo: "string", max: 40, desc: "Id ou código do projeto" },
       status: { tipo: "string", enum: ["aberta", "vencida", "paga", "todas"], desc: "Filtro das parcelas do financeiro (padrão: todas; 'aberta' inclui as vencidas)" },
     },
     async rodar({ contrato_id, projeto, status = "todas" }) {
       if (!contrato_id && !projeto) throw new Error("Informe contrato_id ou projeto.");
       let contrato = null, proj = null;
-      if (contrato_id) { [contrato] = (await contratos()).filter(c => Number(c.id) === contrato_id); if (!contrato) throw new Error("Contrato não encontrado."); }
+      if (contrato_id) { [contrato] = (await contratos()).filter(c => mesmoContrato(c.id, contrato_id)); if (!contrato) throw new Error("Contrato não encontrado."); }
       const ps = await projetos();
       const alvo = semAcento(projeto || contrato?.projetoId || "");
       if (alvo) proj = ps.find(p => semAcento(p.id) === alvo || semAcento(p.codigo) === alvo) || null;
@@ -311,7 +314,7 @@ const FERRAMENTAS = {
 
 // monta os dados da NFS-e (usado por preparar_nota e criar_pedido_nota_fiscal)
 async function montarNota(contrato_id, parcela) {
-  const c = (await contratos()).find(x => Number(x.id) === contrato_id);
+  const c = (await contratos()).find(x => mesmoContrato(x.id, contrato_id));
   if (!c) throw new Error("Contrato não encontrado.");
   const [cfg] = await ler("config_sistema?select=valor&chave=eq.fiscal_wm&limit=1").catch(() => []);
   const f = cfg?.valor || {};
@@ -356,7 +359,7 @@ FERRAMENTAS.preparar_nota = {
   escopo: "leitura",
   descricao: "Monta os dados da NFS-e nacional para um contrato (e, se informada, uma parcela do financeiro do projeto ligado): prestador (WM), tomador, serviço, tributação e valor. Lista os campos que faltam. Não emite nada.",
   esquema: {
-    contrato_id: { tipo: "number", min: 1, max: 1e12, obrigatorio: true, desc: "Id do contrato" },
+    contrato_id: { tipo: "string", max: 40, padrao: ID_CONTRATO, formato: "número ou UUID do contrato", obrigatorio: true, desc: "Id do contrato" },
     parcela: { tipo: "number", min: 1, max: 60, desc: "Número da parcela no financeiro do projeto (opcional; sem ela usa o valor total do contrato)" },
   },
   async rodar({ contrato_id, parcela }) {
@@ -403,7 +406,7 @@ FERRAMENTAS.registrar_pagamento_pendente = {
   descricao: "Registra um pagamento recebido (ex.: Pix do Inter) como PEDIDO pendente para uma parcela do financeiro de um projeto. A parcela só é marcada como paga depois que o Jonathan confirmar no sistema. Divergências (valor, pagador, parcela já paga) viram alertas e o pedido fica 'precisa_revisao'.",
   esquema: {
     projeto: { tipo: "string", max: 40, desc: "Id ou código do projeto (ou informe contrato_id)" },
-    contrato_id: { tipo: "number", min: 1, max: 1e12, desc: "Id do contrato (usa o projeto ligado a ele)" },
+    contrato_id: { tipo: "string", max: 40, padrao: ID_CONTRATO, formato: "número ou UUID do contrato", desc: "Id do contrato (usa o projeto ligado a ele)" },
     parcela: { tipo: "number", min: 1, max: 60, obrigatorio: true, desc: "Número da parcela no financeiro do projeto" },
     valor: { tipo: "number", min: 0.01, max: 100000000, obrigatorio: true, desc: "Valor recebido em reais" },
     data: { ...DATA, obrigatorio: true, desc: "Data do pagamento (AAAA-MM-DD)" },
@@ -417,7 +420,7 @@ FERRAMENTAS.registrar_pagamento_pendente = {
     if (a.data > hojeISO()) throw new Error("A data do pagamento não pode ser no futuro.");
     let proj = a.projeto ? await acharProjeto(a.projeto) : null, contrato = null;
     if (a.contrato_id) {
-      contrato = (await contratos()).find(c => Number(c.id) === a.contrato_id);
+      contrato = (await contratos()).find(c => mesmoContrato(c.id, a.contrato_id));
       if (!contrato) throw new Error("Contrato não encontrado.");
       if (!proj && contrato.projetoId) proj = await acharProjeto(contrato.projetoId);
     }
@@ -448,7 +451,7 @@ FERRAMENTAS.criar_pedido_nota_fiscal = {
   escopo: "escrita",
   descricao: "Cria um PEDIDO de nota fiscal (NFS-e) para um contrato/parcela, com status 'aguardando confirmação'. Guarda os dados da nota (como em preparar_nota). A nota NÃO é emitida: o Jonathan confirma no sistema. Se faltar dado ou o valor não bater, o pedido fica 'precisa_revisao'.",
   esquema: {
-    contrato_id: { tipo: "number", min: 1, max: 1e12, obrigatorio: true, desc: "Id do contrato" },
+    contrato_id: { tipo: "string", max: 40, padrao: ID_CONTRATO, formato: "número ou UUID do contrato", obrigatorio: true, desc: "Id do contrato" },
     parcela: { tipo: "number", min: 1, max: 60, desc: "Número da parcela no financeiro do projeto ligado (opcional)" },
     valor: { tipo: "number", min: 0.01, max: 100000000, obrigatorio: true, desc: "Valor da nota em reais" },
     chave_idempotencia: IDEMP,
@@ -457,7 +460,7 @@ FERRAMENTAS.criar_pedido_nota_fiscal = {
   },
   async rodar(a, ctx) {
     const nota = await montarNota(a.contrato_id, a.parcela);
-    const ativo = await ler(`api_pedidos?select=*&tipo=eq.nota&contrato_id=eq.${nota.contrato.id}&${a.parcela ? "parcela=eq." + Math.floor(a.parcela) : "parcela=is.null"}&${ATIVOS}&limit=1`);
+    const ativo = await ler(`api_pedidos?select=*&tipo=eq.nota&contrato_id=eq.${encodeURIComponent(String(nota.contrato.id))}&${a.parcela ? "parcela=eq." + Math.floor(a.parcela) : "parcela=is.null"}&${ATIVOS}&limit=1`);
     if (ativo.length && ativo[0].chave_idempotencia !== "nota:" + a.chave_idempotencia)
       return { dados: { criado: false, motivo: "Já existe um pedido de nota em aberto para este contrato/parcela.", pedido: resumoPedido(ativo[0]) }, ids: [ativo[0].id] };
     const alertas = [...nota.faltando.map(f => "Falta: " + f)];
