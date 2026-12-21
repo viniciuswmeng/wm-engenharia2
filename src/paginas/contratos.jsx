@@ -8,6 +8,7 @@ import SeletorOrcamento from "../fluxo/SeletorOrcamento.jsx";
 import { orcamentoParaContrato } from "../fluxo/fluxo.js";
 import PagamentoEditor from "../contratos/PagamentoEditor.jsx";
 import DadosNota from "../contratos/DadosNota.jsx";
+import { extrairDadosContrato, lerTextoContrato } from "../contratos/importarContrato.js";
 import { calcularPagamento, clausulaPagamento, parcelasDoForm, resumoPagamento } from "../contratos/pagamento.js";
 import { Btn, C_CONTRATO, Card, DRIVE_ROOT_ID, InpC, SecC, SelC, TIPOS } from "../nucleo.jsx";
 import Icone from "../ui/Icone.jsx";
@@ -428,6 +429,19 @@ body{width:210mm;margin:0 auto;padding:6mm 0;color:#1a1a1a;-webkit-print-color-a
   const passos = [{n:1,label:"Cliente",sub:"Dados do contratante"},{n:2,label:"Projeto",sub:"Serviços e escopo"},{n:3,label:"Valores",sub:"Pagamento e prazos"},{n:4,label:"Finalizar",sub:"Assinatura"}];
   const [buscaLista, setBuscaLista] = useState("");
   const novoContrato = () => {setContratoId(null);setForm(f=>({...f,nomeCompleto:"",cpfCnpj:"",endereco:"",email:"",telefone:"",nota:{},servicos:[],descricaoEdificacao:"",areaTotal:"",numPavimentos:"",cidadeUF:"",enderecoObra:"",valorTotal:"",dataContrato:hoje,dataAssinatura:hoje,_fluxo:undefined}));setMostrarLista(false);setPasso(1);setGerado(false);};
+  // ── contrato antigo (feito antes do sistema): lê o PDF/Word no navegador e preenche os dados para conferir ──
+  const [importado, setImportado] = useState(null); // { arquivo, achados, faltando } | { erro } | { lendo }
+  const importarAntigo = async file => {
+    if (!file) return;
+    setImportado({ lendo: true, arquivo: file.name });
+    try {
+      const { campos, achados, faltando } = extrairDadosContrato(await lerTextoContrato(file));
+      novoContrato();
+      setForm(f => ({ ...f, ...campos, nota: { ...campos.nota }, _fluxo: { status: "assinado", importado: true, arquivoImportado: file.name.slice(0, 120) } }));
+      setImportado({ arquivo: file.name, achados, faltando });
+    } catch (e) { setImportado({ erro: e.message || "Não foi possível ler o arquivo.", arquivo: file.name }); }
+  };
+  const vincularProjeto = id => setForm(f => ({ ...f, _fluxo: { ...(f._fluxo || {}), projetoId: id || undefined } }));
   const listaFiltrada = lista.filter(i=>!buscaLista.trim()||String(i.titulo||"").toLowerCase().includes(buscaLista.trim().toLowerCase()));
   const nAssinados = lista.filter(i=>i.dados?._fluxo?.status==="assinado").length;
   const chip = (txt,bg,cor) => <span style={{fontSize:11.5,fontWeight:700,background:bg,color:cor,borderRadius:20,padding:"3px 9px",whiteSpace:"nowrap",display:"inline-flex",alignItems:"center",gap:4}}>{txt}</span>;
@@ -443,9 +457,29 @@ body{width:210mm;margin:0 auto;padding:6mm 0;color:#1a1a1a;-webkit-print-color-a
           {msgSalvo&&<span role="status" style={{fontSize:13,fontWeight:600,color:msgSalvo.startsWith("✅")?C2.verde:"#dc2626"}}>{msgSalvo.replace(/^[✅❌]\s*/,"")}</span>}
           <Btn variant="ghost" onClick={()=>setMostrarLista(v=>!v)}><Icone nome="pasta" tam={17}/>Contratos salvos<span style={{background:"#eef1f6",color:C2.sub,borderRadius:10,padding:"0 7px",fontSize:12}}>{lista.length}</span></Btn>
           <Btn variant="secondary" onClick={()=>setSeletorOrc(true)}><Icone nome="calculadora" tam={17}/>A partir de orçamento</Btn>
-          <Btn onClick={novoContrato}><Icone nome="mais" tam={17}/>Novo contrato</Btn>
+          <label title="Contrato feito antes do sistema: o sistema lê o PDF/Word e preenche os dados do cliente e da nota fiscal" style={{display:"inline-flex"}}>
+            <input type="file" accept=".pdf,.docx" style={{display:"none"}} onChange={e=>{importarAntigo(e.target.files?.[0]);e.target.value="";}}/>
+            <span style={{display:"inline-flex",alignItems:"center",gap:7,border:"1px solid #cbd5e1",background:"#fff",color:"#0a2557",borderRadius:10,padding:"9px 14px",fontWeight:600,fontSize:14,cursor:"pointer"}}><Icone nome="pasta" tam={17}/>Importar contrato antigo</span>
+          </label>
+          <Btn onClick={()=>{setImportado(null);novoContrato();}}><Icone nome="mais" tam={17}/>Novo contrato</Btn>
         </div>
       </div>
+
+      {importado&&(
+        <div role="status" style={{background:importado.erro?"#fff1f2":"#eff6ff",border:`1px solid ${importado.erro?"#fecdd3":"#bfdbfe"}`,borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:10,fontSize:13.5,color:"#1e293b"}}>
+          {importado.lendo?<b>Lendo {importado.arquivo}…</b>:importado.erro?<span><b>{importado.arquivo}:</b> {importado.erro}</span>:<>
+            <div><b>Contrato antigo importado ({importado.arquivo}).</b> Encontrei: {importado.achados.join(", ")||"nada"}.{importado.faltando.length>0&&<> Falta preencher: <b>{importado.faltando.join(", ")}</b>.</>} Confira tudo, clique em "Buscar CEP" nos dados da nota e salve.</div>
+            <label style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:8,fontWeight:600}}>Projeto deste contrato (para o Pix e a nota fiscal acharem o contrato):
+              <select value={form._fluxo?.projetoId||""} onChange={e=>vincularProjeto(e.target.value)} style={{border:"1px solid #cbd5e1",borderRadius:8,padding:"7px 9px",fontFamily:"inherit",fontSize:13.5,maxWidth:420}}>
+                <option value="">— escolha o projeto —</option>
+                {(projetos||[]).slice().sort((a,b)=>String(b.codigo||"").localeCompare(String(a.codigo||""))).map(p=><option key={p.id} value={p.id}>{p.codigo} · {p.cliente}</option>)}
+              </select>
+            </label>
+            <span style={{fontSize:12.5,color:"#64748b"}}>O arquivo é lido só no seu navegador; nada é enviado. Ele fica marcado como assinado e não é enviado para assinatura de novo.</span>
+          </>}
+          {!importado.lendo&&<button type="button" onClick={()=>setImportado(null)} style={{alignSelf:"flex-start",border:0,background:"none",color:"#1565d8",cursor:"pointer",fontFamily:"inherit",fontWeight:600,padding:0}}>Fechar aviso</button>}
+        </div>
+      )}
 
       {seletorOrc&&<SeletorOrcamento supabase={supabase} onEscolher={aplicarOrcamento} onFechar={()=>setSeletorOrc(false)}/>}
       {emitindo&&<AnexarContrato modo="emitir" contrato={emitindo} drive={drive} driveRaizId={DRIVE_ROOT_ID} projetos={projetos} usuarios={usuarios} tipos={TIPOS} supabase={supabase}
