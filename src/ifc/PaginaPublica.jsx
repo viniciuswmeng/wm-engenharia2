@@ -18,9 +18,22 @@ export default function PaginaPublica() {
   const [erro, setErro] = useState("");
   const [baixando, setBaixando] = useState(true);
   const [estreita] = useState(() => window.innerWidth < 900);
+  // altura real do cabeçalho (no celular ele quebra em várias linhas): o 3D ocupa exatamente o resto da tela
+  const cabRef = useRef(null);
+  const [altCab, setAltCab] = useState(74);
+  useEffect(() => {
+    const el = cabRef.current; if (!el || !window.ResizeObserver) return;
+    const ro = new ResizeObserver(() => setAltCab(Math.ceil(el.getBoundingClientRect().height)));
+    ro.observe(el); return () => ro.disconnect();
+  });
   const [tecnico] = useState(() => new URLSearchParams(window.location.search).get("modo") === "tecnico");
   const [meta, setMeta] = useState(null); // dados do link quando ele abre na apresentação animada
 
+  useEffect(() => {
+    const m = document.querySelector('meta[name="viewport"]'); if (!m) return;
+    const antes = m.content; if (!/viewport-fit/.test(antes)) m.content = antes + ", viewport-fit=cover";
+    return () => { m.content = antes; };
+  }, []);
   useEffect(() => {
     let vivo = true;
     (async () => {
@@ -78,8 +91,11 @@ export default function PaginaPublica() {
   }
 
   return (
-    <div style={{ minHeight: "100dvh", display: "flex", flexDirection: "column", background: "#f3f6fb" }}>
-      <header style={{ background: "linear-gradient(90deg,#0a2557 0%,#103a85 100%)", color: "#fff", padding: "10px 18px", display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", boxShadow: "0 2px 12px rgba(10,37,87,.25)" }}>
+    <div style={estreita
+      // celular: a página ocupa só a área visível (svh = com as barras do navegador abertas) e o 3D preenche o que sobra
+      ? { height: "100svh", overflow: "hidden", display: "flex", flexDirection: "column", background: "#f3f6fb" }
+      : { minHeight: "100dvh", display: "flex", flexDirection: "column", background: "#f3f6fb" }}>
+      <header ref={cabRef} style={{ flex: "none", background: "linear-gradient(90deg,#0a2557 0%,#103a85 100%)", color: "#fff", padding: "10px 18px", display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", boxShadow: "0 2px 12px rgba(10,37,87,.25)" }}>
         <img src="/Logo_Branco.png" alt="WM Engenharia" style={{ height: 34, objectFit: "contain" }} />
         <span style={{ width: 1, alignSelf: "stretch", background: "rgba(255,255,255,.2)" }} />
         <div style={{ minWidth: 0, flex: 1 }}>
@@ -110,15 +126,15 @@ export default function PaginaPublica() {
           </div>
         </div>
       ) : (
-        <main style={{ flex: 1, padding: estreita ? 0 : 14 }}>
+        <main style={{ flex: 1, minHeight: 0, padding: estreita ? 0 : 14 }}>
           <Visualizador3D ref={viz} publico={estreita} painelInicialAberto={!estreita}
-            altura={estreita ? "calc(100dvh - 74px)" : "calc(100dvh - 120px)"}
+            altura={estreita ? `calc(100svh - ${altCab}px)` : "calc(100dvh - 120px)"}
             vazio={baixando ? <div style={{ color: K.sub, fontSize: 14, fontWeight: 600 }}>Baixando modelo…</div> : undefined} />
         </main>
       )}
-      <footer style={{ textAlign: "center", fontSize: 11.5, color: K.sub, padding: "6px 12px 10px" }}>
+      {!estreita && <footer style={{ textAlign: "center", fontSize: 11.5, color: K.sub, padding: "6px 12px 10px" }}>
         WM Engenharia Integrada · projetos@wmengenhariaintegrada.com.br · (33) 98416-1081 · @engenharia.wm
-      </footer>
+      </footer>}
     </div>
   );
 }

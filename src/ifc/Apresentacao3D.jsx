@@ -151,7 +151,7 @@ export default function Apresentacao3D({ carregar, config: configInicial, editav
       {status && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#5b636d", fontSize: 15, fontWeight: 600, pointerEvents: "none", zIndex: 4 }}>{status}</div>}
       {msg && <div role="status" style={{ position: "absolute", top: 14, left: "50%", transform: "translateX(-50%)", background: "#0a2557", color: "#fff", borderRadius: 10, padding: "8px 14px", fontSize: 13.5, fontWeight: 600, zIndex: 5 }}>{msg}</div>}
 
-      <aside style={estreita ? { ...S.painel, left: 8, right: 8, top: "auto", bottom: 8, width: "auto", maxHeight: aberto ? "55%" : 64 } : S.painel} aria-label="Opções da apresentação">
+      <aside style={estreita ? { ...S.painel, left: 8, right: 8, top: "auto", bottom: "calc(8px + env(safe-area-inset-bottom, 0px))", width: "auto", maxHeight: aberto ? "55%" : 64 } : S.painel} aria-label="Opções da apresentação">
         {cabecalho}
         <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
           <div style={{ flex: 1, minWidth: 0 }}>

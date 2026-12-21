@@ -143,6 +143,8 @@ export default function Visualizador3D({ ref, altura = "calc(100vh - 230px)", pa
     if (el.requestFullscreen) el.requestFullscreen().catch(() => setCheia("css")); else setCheia("css");
   }
   const alturaEf = cheia ? "calc(100dvh - 20px)" : altura;
+  // no celular (link público) as barras de baixo sobem acima da barra do navegador (Safari/Chrome com barra flutuante)
+  const fundo = n => (publico ? `calc(${n}px + env(safe-area-inset-bottom, 0px))` : n);
   function baixarImagem() {
     const url = ctl()?.capturar(); if (!url) return;
     const a = document.createElement("a"); a.href = url; a.download = `${(modelos[0]?.nome || "modelo").replace(/\.ifc$/i, "")}.png`; a.click();
@@ -161,7 +163,7 @@ export default function Visualizador3D({ ref, altura = "calc(100vh - 230px)", pa
       ...(cheia === "css" ? { position: "fixed", inset: 0, zIndex: 2000 } : null) }}>
       {/* ── área 3D ── */}
       <div ref={caixaRef} onDragOver={e => { if (onArquivoSolto) { e.preventDefault(); setArrastando(true); } }} onDragLeave={() => setArrastando(false)} onDrop={soltar}
-        style={{ position: "relative", height: alturaEf, minHeight: cheia ? 0 : 420, borderRadius: publico ? 0 : 16, overflow: "hidden",
+        style={{ position: "relative", height: alturaEf, minHeight: cheia || publico ? 0 : 420, borderRadius: publico ? 0 : 16, overflow: "hidden",
           background: "radial-gradient(120% 90% at 50% 0%, #ffffff 0%, #eef3fa 55%, #dfe7f2 100%)", border: publico ? "none" : `1px solid ${K.borda}` }}>
         <div ref={montagem} style={{ position: "absolute", inset: 0 }} />
 
@@ -221,7 +223,7 @@ export default function Visualizador3D({ ref, altura = "calc(100vh - 230px)", pa
         )}
         {/* corte */}
         {tem && ferr.corte != null && (
-          <div style={{ position: "absolute", right: 14, top: 64, bottom: 80, width: 40, background: "rgba(255,255,255,.94)", borderRadius: 12, boxShadow: "0 2px 10px rgba(10,37,87,.1)", display: "flex", flexDirection: "column", alignItems: "center", padding: "10px 0", gap: 6 }}>
+          <div style={{ position: "absolute", right: 14, top: 64, bottom: fundo(80), width: 40, background: "rgba(255,255,255,.94)", borderRadius: 12, boxShadow: "0 2px 10px rgba(10,37,87,.1)", display: "flex", flexDirection: "column", alignItems: "center", padding: "10px 0", gap: 6 }}>
             <span style={{ fontSize: 10, fontWeight: 700, color: K.sub }}>CORTE</span>
             <input type="range" min="0" max="1" step="0.005" value={ferr.corte} aria-label="Altura do corte"
               onChange={e => { const v = +e.target.value; ferramenta("corte", v); ctl().setCorte(v); }}
@@ -231,7 +233,7 @@ export default function Visualizador3D({ ref, altura = "calc(100vh - 230px)", pa
         {tem && isoAberto && !publico && <IsometricoDXF ctl={ctl} nome={modelos[0]?.nome} corteAtivo={ferr.corte != null} onFechar={() => setIsoAberto(false)} />}
         {/* barra de ferramentas */}
         {tem && (
-          <div style={{ position: "absolute", bottom: 14, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 2, background: "#fff", borderRadius: 14, padding: 4, boxShadow: "0 8px 28px rgba(10,37,87,.16)", maxWidth: "calc(100% - 24px)", overflowX: "auto" }}>
+          <div style={{ position: "absolute", bottom: fundo(14), left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 2, background: "#fff", borderRadius: 14, padding: 4, boxShadow: "0 8px 28px rgba(10,37,87,.16)", maxWidth: "calc(100% - 24px)", overflowX: "auto" }}>
             <BotaoFerramenta icone="camadas" titulo={painelAberto ? "Recolher painel" : "Mostrar painel"} ativo={painelAberto} onClick={() => setPainelAberto(v => !v)} />
             <BotaoFerramenta icone="mira" titulo="Enquadrar modelo" onClick={() => ctl().enquadrar("iso")} />
             <BotaoFerramenta icone="corte" titulo="Corte horizontal" ativo={ferr.corte != null} onClick={() => { const v = ferr.corte == null ? 0.6 : null; ferramenta("corte", v); ctl().setCorte(v); }} />
@@ -250,7 +252,7 @@ export default function Visualizador3D({ ref, altura = "calc(100vh - 230px)", pa
           </div>
         )}
         {tem && sel && !painelAberto && (
-          <div style={{ position: "absolute", bottom: 72, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 6, background: "#fff", borderRadius: 12, padding: "6px 8px 6px 12px", boxShadow: "0 8px 28px rgba(10,37,87,.16)", maxWidth: "calc(100% - 24px)", flexWrap: "wrap", justifyContent: "center" }}>
+          <div style={{ position: "absolute", bottom: fundo(72), left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 6, background: "#fff", borderRadius: 12, padding: "6px 8px 6px 12px", boxShadow: "0 8px 28px rgba(10,37,87,.16)", maxWidth: "calc(100% - 24px)", flexWrap: "wrap", justifyContent: "center" }}>
             <span style={{ fontSize: 12.5, fontWeight: 700, color: K.mar, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={sel.nome || sel.tipo}>{sel.nome || sel.tipo}</span>
             <button onClick={() => ctl().isolarSelecionado()} style={bAcao}>Isolar</button>
             <button onClick={() => { ctl().ocultarSelecionado(); setSel(null); setProps(null); }} style={bAcao}>Ocultar</button>
