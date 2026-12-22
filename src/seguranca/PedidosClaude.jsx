@@ -1,6 +1,6 @@
 // Pedidos criados pelo Claude (nota fiscal / pagamento). Só o aprovador confirma (a regra está no banco).
 import { useCallback, useEffect, useState } from "react";
-import { supabase } from "../supabase.js";
+import { supabase, cabecalhoAuth } from "../supabase.js";
 import { nfseApp } from "./nfseApp.js";
 
 const K = { mar: "#0a2557", sub: "#6b7a90", borda: "#e6ecf4", tx: "#0f1f3d" };
@@ -24,8 +24,79 @@ function Detalhe({ p }) {
   );
 }
 
+// Nota de pagamento já recebido fora do e-mail do Pix (projetos antigos/concluídos): escolhe contrato e parcela,
+// informa valor e data; o servidor monta os dados da nota como no fluxo do Pix e cria o pedido.
+const hojeBR = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
+function NotaManual({ aoCriar, fechar }) {
+  const [contratos, setContratos] = useState(null), [cid, setCid] = useState(""), [parcelas, setParcelas] = useState([]);
+  const [parc, setParc] = useState(""), [valor, setValor] = useState(""), [pagoEm, setPagoEm] = useState(hojeBR()), [obs, setObs] = useState("");
+  const [msg, setMsg] = useState(""), [enviando, setEnviando] = useState(false);
+  useEffect(() => {
+    supabase.from("contratos").select("id,titulo,dados").order("updated_at", { ascending: false }).limit(500)
+      .then(({ data, error }) => { if (error) setMsg(error.message); else setContratos((data || []).filter(c => !/\bintec\b/i.test(`${c.titulo} ${c.dados?.nome}`))); });
+  }, []);
+  const contrato = (contratos || []).find(c => String(c.id) === cid);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- limpa ao trocar de contrato
+    setParcelas([]); setParc(""); setValor(contrato ? String(contrato.dados?.valorTotal || "") : "");
+    const pid = contrato?.dados?._fluxo?.projetoId; if (!pid) return;
+    supabase.from("projetos").select("id,codigo,parcelas").eq("id", pid).maybeSingle().then(({ data }) => setParcelas(Array.isArray(data?.parcelas) ? data.parcelas : []));
+  }, [cid]); // eslint-disable-line react-hooks/exhaustive-deps
+  const escolherParcela = v => {
+    setParc(v); const x = parcelas[Number(v) - 1];
+    if (x) { setValor(String(x.valor ?? "")); if (x.pago && x.pagoEm) setPagoEm(x.pagoEm); }
+    else setValor(String(contrato?.dados?.valorTotal || ""));
+  };
+  async function enviar() {
+    const v = Number(String(valor).replace(/\./g, "").replace(",", ".")) || Number(valor);
+    if (!cid) return setMsg("Escolha o contrato.");
+    if (!(v > 0)) return setMsg("Informe o valor recebido.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(pagoEm) || pagoEm > hojeBR()) return setMsg("Data do pagamento inválida.");
+    setEnviando(true); setMsg("");
+    try {
+      const r = await fetch("/api/nota-manual", { method: "POST", headers: { "Content-Type": "application/json", ...(await cabecalhoAuth()) },
+        body: JSON.stringify({ contrato_id: String(cid), ...(parc ? { parcela: Number(parc) } : {}), valor: v, pago_em: pagoEm, ...(obs.trim() ? { observacao: obs.trim() } : {}) }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.erro || `Erro ${r.status}`);
+      aoCriar(j.pedido);
+    } catch (e) { setMsg(e.message); } finally { setEnviando(false); }
+  }
+  const campo = { border: `1px solid ${K.borda}`, borderRadius: 8, padding: "7px 9px", fontFamily: "inherit", fontSize: 13, width: "100%", boxSizing: "border-box" };
+  const rot = { display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, fontWeight: 600, color: K.tx };
+  return (
+    <div style={{ border: `1px solid #bfdbfe`, background: "#f8fbff", borderRadius: 10, padding: 12, marginBottom: 10, display: "grid", gap: 10 }}>
+      <div style={{ fontWeight: 700, fontSize: 13.5, color: K.tx }}>Nota de pagamento já recebido</div>
+      <div style={{ fontSize: 12.5, color: K.sub }}>Para Pix ou depósitos que não passaram pelo aviso automático (ex.: pagos antes do sistema). Os dados da nota saem do contrato; contrato antigo, importe antes em Contratos → "Importar contrato antigo".</div>
+      <label style={rot}>Contrato
+        <select value={cid} onChange={e => setCid(e.target.value)} style={campo}>
+          <option value="">{contratos ? "— escolha —" : "Carregando…"}</option>
+          {(contratos || []).map(c => <option key={c.id} value={c.id}>{c.titulo || c.dados?.nome || c.id}</option>)}
+        </select>
+      </label>
+      {contrato && !contrato.dados?._fluxo?.projetoId && <div style={{ fontSize: 12, color: "#92400e" }}>Este contrato não está ligado a um projeto: a nota sai pelo valor que você informar.</div>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 10 }}>
+        <label style={rot}>Parcela
+          <select value={parc} onChange={e => escolherParcela(e.target.value)} style={campo} disabled={!parcelas.length}>
+            <option value="">{parcelas.length ? "Contrato inteiro" : "Sem parcelas no projeto"}</option>
+            {parcelas.map((x, i) => <option key={i} value={i + 1}>{i + 1}. {x.desc || `Parcela ${i + 1}`} · {brl(x.valor)}{x.pago ? " · paga" : ""}</option>)}
+          </select>
+        </label>
+        <label style={rot}>Valor recebido (R$)<input value={valor} onChange={e => setValor(e.target.value)} inputMode="decimal" style={campo} /></label>
+        <label style={rot}>Pago em<input type="date" value={pagoEm} max={hojeBR()} onChange={e => setPagoEm(e.target.value)} style={campo} /></label>
+      </div>
+      <label style={rot}>Observação (opcional)<input value={obs} maxLength={300} onChange={e => setObs(e.target.value)} placeholder="Ex.: Pix do Inter, pagador Fulano" style={campo} /></label>
+      {msg && <div role="alert" style={{ color: "#b91c1c", fontSize: 12.5 }}>{msg}</div>}
+      <div style={{ display: "flex", gap: 8 }}>
+        <button type="button" disabled={enviando} onClick={enviar} style={{ border: 0, background: "#0a2557", color: "#fff", borderRadius: 8, padding: "7px 14px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{enviando ? "Criando…" : "Criar pedido de nota"}</button>
+        <button type="button" onClick={fechar} style={{ border: `1px solid ${K.borda}`, background: "#fff", borderRadius: 8, padding: "7px 14px", cursor: "pointer", fontFamily: "inherit" }}>Cancelar</button>
+      </div>
+    </div>
+  );
+}
+
 export default function PedidosClaude() {
   const [lista, setLista] = useState(null), [erro, setErro] = useState(""), [aberto, setAberto] = useState(null), [ocupado, setOcupado] = useState("");
+  const [manual, setManual] = useState(false), [aviso, setAviso] = useState("");
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.from("api_pedidos").select("*").order("criado_em", { ascending: false }).limit(60);
     if (error) setErro(/api_pedidos|schema cache|relation/i.test(error.message) ? "Rode o arquivo supabase/api_claude_etapa3.sql no Supabase para ativar os pedidos." : error.message);
@@ -61,8 +132,11 @@ export default function PedidosClaude() {
     <div style={{ marginBottom: 14 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "4px 0 8px" }}>
         <div style={{ fontWeight: 700, color: K.tx, fontSize: 14, flex: 1 }}>Pedidos do Claude {pend.length > 0 && <span style={{ background: "#dc2626", color: "#fff", borderRadius: 999, padding: "1px 8px", fontSize: 12, marginLeft: 4 }}>{pend.length}</span>}</div>
+        <button type="button" onClick={() => { setManual(m => !m); setAviso(""); }} style={{ border: 0, background: "#0a2557", color: "#fff", borderRadius: 8, padding: "5px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>+ Nota de pagamento recebido</button>
         <button type="button" onClick={carregar} style={{ border: `1px solid ${K.borda}`, background: "#fff", borderRadius: 8, padding: "5px 10px", fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>Atualizar</button>
       </div>
+      {manual && <NotaManual fechar={() => setManual(false)} aoCriar={p => { setManual(false); setAviso(p.status === "confirmado" ? `Pedido de nota de ${brl(p.valor)} criado e já confirmado: é só emitir pelo app do Windows.` : `Pedido de nota de ${brl(p.valor)} criado para revisar: ${(p.alertas || []).join(" ")}`); setAberto(p.id); carregar(); }} />}
+      {aviso && <div role="status" style={{ background: "#ecfdf5", color: "#065f46", padding: "9px 12px", borderRadius: 9, fontSize: 13, marginBottom: 8 }}>{aviso}</div>}
       {erro && <div role="alert" style={{ background: "#fef3c7", color: "#92400e", padding: "10px 12px", borderRadius: 9, fontSize: 13 }}>{erro}</div>}
       {lista && !lista.length && <div style={{ color: K.sub, fontSize: 13, padding: 8 }}>Nenhum pedido ainda.</div>}
       {lista && lista.length > 0 && (

@@ -642,3 +642,38 @@ export default async function handler(req) {
     return rpcErro(id, -32603, "Erro interno.");
   }
 }
+
+// ─── NOTA MANUAL (tela do sistema, não é ferramenta do Claude) ───────────────
+// Para pagamentos recebidos fora do fluxo do e-mail do Pix (ex.: projetos antigos/concluídos).
+// Quem chama já é o aprovador logado (conferido em api/nota-manual.js), então o pedido nasce
+// "confirmado" quando os dados estão completos; com dado faltando fica "precisa_revisao".
+// Nunca emite nada: a emissão continua no app do Windows, com a confirmação de lá.
+export async function pedidoNotaManual(entrada, email) {
+  const a = validar({
+    contrato_id: { tipo: "string", max: 40, padrao: ID_CONTRATO, obrigatorio: true },
+    parcela: { tipo: "number", min: 1, max: 60 },
+    valor: { tipo: "number", min: 0.01, max: 100000000, obrigatorio: true },
+    pago_em: { ...DATA, obrigatorio: true },
+    observacao: { tipo: "string", max: 500 },
+  }, entrada);
+  if (a.pago_em > hojeISO()) throw new Error("A data do pagamento não pode ser no futuro.");
+  if (a.pago_em < "2020-01-01") throw new Error("Data do pagamento inválida.");
+  const nota = await montarNota(a.contrato_id, a.parcela);
+  if (ehIntec(nota.contrato.titulo, nota.tomador.nome)) throw new Error("Contrato fora da WM.");
+  const filtro = `tipo=eq.nota&contrato_id=eq.${encodeURIComponent(String(nota.contrato.id))}&${a.parcela ? "parcela=eq." + Math.floor(a.parcela) : "parcela=is.null"}`;
+  const [ja] = await ler(`api_pedidos?select=*&${filtro}&status=in.(aguardando_confirmacao,precisa_revisao,confirmado,emitida)&limit=1`);
+  if (ja) throw new Error(ja.status === "emitida" ? `Já existe nota emitida para este contrato/parcela (nº ${ja.resultado?.numero || "—"}).` : "Já existe um pedido de nota em aberto para este contrato/parcela (veja a lista).");
+  const faltando = nota.faltando.filter(f => f !== "data do pagamento da parcela");
+  const alertas = faltando.map(f => "Falta: " + f);
+  if (Math.abs(nota.valor - a.valor) > 0.009) alertas.push(`Valor informado (R$ ${a.valor.toFixed(2)}) diferente do ${nota.parcela ? "valor da parcela" : "total do contrato"} (R$ ${nota.valor.toFixed(2)}).`);
+  const agora = new Date().toISOString();
+  const { pedido } = await inserirPedido({
+    tipo: "nota", status: alertas.length ? "precisa_revisao" : "confirmado", chave_idempotencia: "nota:manual:" + crypto.randomUUID(), chave_id: "manual",
+    contrato_id: nota.contrato.id, projeto_id: nota.projeto ? nota.projeto.id : null, parcela: a.parcela ? Math.floor(a.parcela) : null, valor: r2(a.valor), origem: "Manual",
+    dados: { ...nota, valor: r2(a.valor), pagoEm: a.pago_em, parcela: nota.parcela ? { ...nota.parcela, pagoEm: nota.parcela.pagoEm || a.pago_em } : null, faltando, pronto: !faltando.length },
+    alertas, observacao: (`Pagamento recebido em ${a.pago_em.split("-").reverse().join("/")}. ` + (a.observacao || "")).trim().slice(0, 1000),
+    ...(alertas.length ? {} : { decidido_por: email, decidido_em: agora, motivo_decisao: "Pedido manual do aprovador" }),
+  });
+  await auditar({ chave: "manual", ferramenta: "nota_manual", escopo: "escrita", parametros: { contrato_id: a.contrato_id, parcela: a.parcela, valor: a.valor, pago_em: a.pago_em, por: email }, resultado: "ok", itens: 1, ids: [pedido.id] });
+  return resumoPedido(pedido);
+}
