@@ -31,11 +31,30 @@ function NotaManual({ aoCriar, fechar }) {
   const [contratos, setContratos] = useState(null), [cid, setCid] = useState(""), [parcelas, setParcelas] = useState([]);
   const [parc, setParc] = useState(""), [valor, setValor] = useState(""), [pagoEm, setPagoEm] = useState(hojeBR()), [obs, setObs] = useState("");
   const [msg, setMsg] = useState(""), [enviando, setEnviando] = useState(false);
+  const [projetos, setProjetos] = useState(null), [projSel, setProjSel] = useState(""), [ligando, setLigando] = useState(false);
   useEffect(() => {
     supabase.from("contratos").select("id,titulo,dados").order("updated_at", { ascending: false }).limit(500)
       .then(({ data, error }) => { if (error) setMsg(error.message); else setContratos((data || []).filter(c => !/\bintec\b/i.test(`${c.titulo} ${c.dados?.nome}`))); });
   }, []);
   const contrato = (contratos || []).find(c => String(c.id) === cid);
+  const semProjeto = !!contrato && !contrato.dados?._fluxo?.projetoId;
+  useEffect(() => {
+    if (!semProjeto || projetos) return;
+    supabase.from("projetos").select("id,codigo,cliente").order("codigo", { ascending: false }).limit(1000)
+      .then(({ data }) => setProjetos((data || []).filter(p => !/\bintec\b/i.test(`${p.codigo} ${p.cliente}`))));
+  }, [semProjeto, projetos]);
+  // liga o contrato ao projeto (grava em contratos.dados._fluxo.projetoId, como o "Anexar contrato" faz)
+  async function ligarProjeto() {
+    if (!contrato || !projSel) return;
+    setLigando(true); setMsg("");
+    const dados = { ...contrato.dados, _fluxo: { ...(contrato.dados?._fluxo || {}), projetoId: projSel } };
+    const { error } = await supabase.from("contratos").update({ dados, updated_at: new Date().toISOString() }).eq("id", contrato.id);
+    setLigando(false);
+    if (error) return setMsg("Não consegui ligar ao projeto: " + error.message);
+    setContratos(l => l.map(c => (c.id === contrato.id ? { ...c, dados } : c)));
+    setProjSel("");
+    supabase.from("projetos").select("id,parcelas").eq("id", projSel).maybeSingle().then(({ data }) => setParcelas(Array.isArray(data?.parcelas) ? data.parcelas : []));
+  }
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- limpa ao trocar de contrato
     setParcelas([]); setParc(""); setValor(contrato ? String(contrato.dados?.valorTotal || "") : "");
@@ -73,7 +92,18 @@ function NotaManual({ aoCriar, fechar }) {
           {(contratos || []).map(c => <option key={c.id} value={c.id}>{c.titulo || c.dados?.nome || c.id}</option>)}
         </select>
       </label>
-      {contrato && !contrato.dados?._fluxo?.projetoId && <div style={{ fontSize: 12, color: "#92400e" }}>Este contrato não está ligado a um projeto: a nota sai pelo valor que você informar.</div>}
+      {semProjeto && (
+        <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, padding: "8px 10px", display: "grid", gap: 6 }}>
+          <span style={{ fontSize: 12.5, color: "#92400e" }}>Este contrato não está ligado a um projeto. Ligue para usar as parcelas do financeiro (e para o Pix achar o contrato depois):</span>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <select value={projSel} onChange={e => setProjSel(e.target.value)} style={{ ...campo, flex: 1, minWidth: 200, width: "auto" }}>
+              <option value="">{projetos ? "— escolha o projeto —" : "Carregando projetos…"}</option>
+              {(projetos || []).map(p => <option key={p.id} value={p.id}>{p.codigo} · {p.cliente}</option>)}
+            </select>
+            <button type="button" disabled={!projSel || ligando} onClick={ligarProjeto} style={{ border: 0, background: "#0a2557", color: "#fff", borderRadius: 8, padding: "7px 12px", fontWeight: 700, cursor: projSel ? "pointer" : "default", opacity: projSel ? 1 : .5, fontFamily: "inherit" }}>{ligando ? "Ligando…" : "Ligar ao projeto"}</button>
+          </div>
+        </div>
+      )}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 10 }}>
         <label style={rot}>Parcela
           <select value={parc} onChange={e => escolherParcela(e.target.value)} style={campo} disabled={!parcelas.length}>
