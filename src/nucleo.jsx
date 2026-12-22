@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { lembrarLogin, supabase } from "./supabase.js";
 import { lerRaizProjetos } from "./fluxo/drive.js";
+import { recessoDe } from "./recesso.js";
 
 import { GOOGLE_CLIENT_ID } from "./google/config.js";
 export { GOOGLE_CLIENT_ID };
@@ -456,6 +457,8 @@ export const fimExpediente = (expediente) => {
 // Retorna: null (dentro) | {motivo, tipo: 'antes'|'intervalo'|'depois'|'folga'}
 export const verificarForaExpediente = (hora, expediente) => {
   if (!hora || !expediente) return null;
+  // recesso do escritório vale para qualquer formato de expediente
+  if (recessoDe()) return { motivo: `${recessoDe().nome}: conta como hora extra`, tipo: 'folga' };
   const hm = horaMin(hora);
 
   // Formato por dia da semana

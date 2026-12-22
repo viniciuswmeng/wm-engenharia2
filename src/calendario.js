@@ -1,3 +1,4 @@
+import { recessoDe } from "./recesso.js";
 import { useState } from "react";
 
 
@@ -74,7 +75,7 @@ export function useCalendario() {
     const d = new Date(dataISO + "T12:00:00");
     const dow = d.getDay(); // 0=Dom, 6=Sab
     if (dow === 0 || dow === 6) return false;
-    if (ehFeriado(dataISO)) return false;
+    if (ehFeriado(dataISO) || recessoDe(dataISO)) return false;
     return true;
   };
 

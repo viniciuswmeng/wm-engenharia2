@@ -5,6 +5,8 @@ import { useModoPrivado } from "./ui/modoPrivado.js";
 import { SinoNotificacoes, PaginaTarefas } from "./lembretes/Central.jsx";
 import { useCentral, usePush, useAvisosAbertos } from "./lembretes/hooks.js";
 import * as syncHoras from "./sessoesSync.js";
+import Novidades from "./novidades/Novidades.jsx";
+import { naoVistas } from "./novidades/lista.js";
 import { ACESSOS_GOOGLE, C, listaDisciplinas, prepararFoto, CHECK_INTERVAL, TelaLogin, USUARIOS_PADRAO, calcStatusAuto, comPrazoAtual, expedientePadrao, expedienteParaDiaSemana, fimExpediente, horaMin, normEmail, normNome, normalizarExpediente, notificarSistema, notificarUmaVez, obrasProgressoListeners, pedirPermissaoNotificacao, piscarTitulo, statusN, tocarSomChat, useGoogleDrive, verificarForaExpediente, verificarHoraExtra } from "./nucleo.jsx";
 import { ModalHoras } from "./paginas/ModalHoras.jsx";
 import Icone from "./ui/Icone.jsx";
@@ -705,6 +707,10 @@ export default function App(){
   },[user]); // NÃO depende de registros — usa ref
 
   const sessaoAtiva=registros.find(r=>r.usuarioId===user?.id&&!r.horaFim);
+  // novidades/avisos: abre sozinho ao entrar quando há item ainda não visto por esta pessoa
+  const [novidades,setNovidades]=useState(null);
+  const chaveNov=user?(user.email||user.id):"";
+  useEffect(()=>{ if(chaveNov&&naoVistas(chaveNov).length){ const t=setTimeout(()=>setNovidades("auto"),900); return()=>clearTimeout(t); } },[chaveNov]);
 
   // ── Sessões ──
   // ── INICIAR SESSÃO ─────────────────────────────────────────────────────────
@@ -1174,6 +1180,7 @@ export default function App(){
       </button>
       {dicaMenu&&<div className="wm-dica-menu" style={{top:dicaMenu.top,left:dicaMenu.left}} role="tooltip">{dicaMenu.texto}</div>}
 
+      {novidades&&<Novidades key={novidades} email={user.email||user.id} todas={novidades==="todas"} aoFechar={()=>setNovidades(null)}/>}
       <div className="wm-coluna">
         {/* ── BARRA SUPERIOR ── */}
         <header className="wm-topo">
@@ -1200,6 +1207,7 @@ export default function App(){
             <button className="wm-icone-btn" onClick={alternarTema} title={tema==="escuro"?"Usar tema claro":"Usar tema escuro"} aria-label={tema==="escuro"?"Usar tema claro":"Usar tema escuro"} aria-pressed={tema==="escuro"}>
               <Icone nome={tema==="escuro"?"sol":"lua"} tam={20}/>
             </button>
+            <button className="wm-icone-btn" onClick={()=>setNovidades("todas")} title="Novidades do sistema" aria-label="Novidades do sistema"><span aria-hidden="true" style={{fontSize:18,lineHeight:1}}>✨</span></button>
             <button className="wm-icone-btn" onClick={()=>setAba("ajuda")} aria-label="Ajuda e tutoriais" style={aba==="ajuda"?{background:"#e9f1fd",color:C.azulMedio}:undefined}>
               <Icone nome="ajuda" tam={21}/><span className="wm-esconde-celular">Ajuda</span>
             </button>
