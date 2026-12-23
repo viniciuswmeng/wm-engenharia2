@@ -253,6 +253,24 @@ async function emitir(pai, { pedido, fiscal }) {
   } finally { ocupado = false; }
 }
 
+// Baixa o PDF (DANFSe) de uma nota já emitida, com o certificado, e abre. Usa o arquivo salvo se já existir.
+async function baixarPdf(o) {
+  const chave = String((o && o.chave) || "");
+  if (!/^\d{50}$/.test(chave)) throw new Error("Chave da nota inválida.");
+  const ambiente = Number(o && o.ambiente) === 1 ? 1 : 2;
+  const pasta = path.join(app.getPath("documents"), "NFS-e WM", ambiente === 1 ? "Producao" : "Teste");
+  fs.mkdirSync(pasta, { recursive: true });
+  const num = String((o && o.numero) || "").replace(/\D/g, "").slice(0, 15);
+  const ja = fs.readdirSync(pasta).find(f => f.endsWith(".pdf") && (f.includes(chave.slice(-10)) || (num && f.startsWith(`NFSe-${num}-`))));
+  if (ja) { await shell.openPath(path.join(pasta, ja)); return { pdf: path.join(pasta, ja) }; }
+  const p = await requisitar(`${URLS[ambiente].adn}/danfse/${chave}`, { cert: certificado(), aceitar: "application/pdf" });
+  if (p.status !== 200 || p.corpo.slice(0, 4).toString() !== "%PDF") throw new Error(`A Receita não devolveu o PDF agora (status ${p.status}). Tente de novo em alguns minutos.`);
+  const arq = path.join(pasta, `NFSe-${num || chave.slice(-10)}-${chave.slice(-10)}.pdf`);
+  fs.writeFileSync(arq, p.corpo);
+  await shell.openPath(arq);
+  return { pdf: arq };
+}
+
 // ─── ligação com a página do sistema ─────────────────────────────────────────
 function registrar({ doSistema, janela }) {
   const ok = e => doSistema(e.senderFrame?.url || e.sender.getURL());
@@ -300,6 +318,10 @@ function registrar({ doSistema, janela }) {
     const serie = String((o && o.serie) || "1"), prox = Number(o && o.proximo);
     if (!/^\d{1,5}$/.test(serie) || !(Number.isInteger(prox) && prox >= 1 && prox < 1e15)) throw new Error("Série (até 5 números) ou próximo número inválido.");
     const d = ler(); d.serie = serie; d.proximo = d.proximo || {}; d.proximo[d.ambiente === 1 ? 1 : 2] = prox; gravar(d); return status();
+  });
+  ipcMain.handle("wm-nfse-pdf", async (e, o) => {
+    if (!ok(e)) throw new Error("Origem não autorizada.");
+    return baixarPdf(o || {});
   });
   ipcMain.handle("wm-nfse-emitir", async (e, dados) => {
     if (!ok(e)) throw new Error("Origem não autorizada.");

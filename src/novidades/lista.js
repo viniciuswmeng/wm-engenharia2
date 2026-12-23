@@ -24,6 +24,12 @@ export const NOVIDADES = [
     copiar: { rotulo: "Endereço do conector", valor: () => `${window.location.origin}/api/mcp` },
   },
   {
+    id: "notas-fiscais-aba-2026-12", tipo: "novidade", icone: "🧾",
+    titulo: "Notas fiscais ganharam aba própria",
+    texto: "Pedidos de nota (do Pix e de pagamentos já recebidos), emissão, PDF da nota, certificado e dados fiscais agora ficam na aba Notas fiscais (só gestores).",
+    pontos: ["Dá para editar os dados da nota no próprio pedido e baixar o PDF das notas emitidas."],
+  },
+  {
     id: "contratos-antigos-2026-12", tipo: "novidade", icone: "📄",
     titulo: "Contratos antigos e notas fiscais",
     texto: "Em Contratos, o botão \"Importar contrato antigo\" lê o PDF ou Word de um contrato feito antes do sistema e preenche os dados do cliente e da nota fiscal.",

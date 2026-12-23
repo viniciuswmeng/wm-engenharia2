@@ -37,6 +37,7 @@ const grupoDaAba = id => Object.entries(GRUPOS_MENU).find(([, g]) => g.abas.some
 const CABECALHOS = {
   projetos:   { titulo:"Projetos",      subtitulo:"Todos os projetos com status, prazos, equipe e financeiro." },
   financeiro: { titulo:"Financeiro",    subtitulo:"Valores contratados, recebidos e pendentes por projeto." },
+  notas:      { titulo:"Notas fiscais", subtitulo:"Pedidos de nota (Pix e pagamentos já recebidos), emissão, PDF, certificado e dados fiscais da WM." },
   horas:      { titulo:"Horas",         subtitulo:"Banco de horas, horas extras e produtividade da equipe." },
   agenda:     { titulo:"Agenda",        subtitulo:"Plano da semana, calendário, feriados, recessos e escalas." },
   verificacao:{ titulo:"Verificação de projetos", subtitulo:"Confere modelo IFC, lista de materiais e pranchas e aponta inconsistências e erros normativos." },
@@ -56,6 +57,7 @@ const imp_projetos = () => import("./paginas/projetos.jsx");
 const ModalProjeto = carregarPagina(imp_projetos, "ModalProjeto");
 const ListaProjetos = carregarPagina(imp_projetos, "ListaProjetos");
 const Financeiro = carregarPagina(imp_projetos, "Financeiro");
+const NotasFiscais = carregarPagina(() => import("./paginas/notasFiscais.jsx"), "NotasFiscais");
 const imp_dashboard = () => import("./paginas/dashboard.jsx");
 const Dashboard = carregarPagina(imp_dashboard, "Dashboard");
 const imp_chat = () => import("./paginas/chat.jsx");
@@ -1103,6 +1105,7 @@ export default function App(){
     {id:"arts",       label:"ARTs",          icone:"documento",   grupo:"principal", menu:"projetos"},
     {id:"escritorio", label:"Escritório virtual", linhas:["Escritório","virtual"], icone:"equipe", grupo:"principal"},
     {id:"financeiro", label:"Financeiro",    icone:"grafico",     grupo:"principal"},
+    {id:"notas",      label:"Notas fiscais", icone:"documento",   grupo:"principal", soGestor:true},
     {id:"horas",      label:"Horas",         icone:"relogio",     grupo:"principal", menu:"rotina"},
     {id:"agenda",     label:"Agenda",        icone:"agenda",      grupo:"principal", menu:"rotina"},
     {id:"tarefas",    label:"Tarefas",       icone:"tarefa",      grupo:"principal", menu:"rotina"},
@@ -1123,7 +1126,8 @@ export default function App(){
 
   // Colaborador: só as abas liberadas pelos gestores em Configurações (dashboard, configurações e ajuda sempre).
   // Financeiro, Orçamentos e Contratos vêm desligados no padrão e só aparecem se um gestor liberar.
-  const abasPermitidas = abasMenu.filter(a => ["dashboard","config","ajuda"].includes(a.id) || permissoes.abas[a.id] !== false);
+  // abas só de gestor (ex.: Notas fiscais) nunca aparecem para colaborador, mesmo sem regra na permissão
+  const abasPermitidas = abasMenu.filter(a => !(a.soGestor && !["gestor","admin"].includes(user.perfil)) && (["dashboard","config","ajuda"].includes(a.id) || permissoes.abas[a.id] !== false));
   abasMenu.length = 0; abasMenu.push(...abasPermitidas);
   if (!abasMenu.some(a => a.id === aba) && !["ajuda","config","dashboard"].includes(aba)) queueMicrotask(() => setAba("dashboard"));
   const ehMeuProjeto = p => [p.responsavel, p.coresponsavel, p.coresponsavel2, p.coresponsavel3].includes(user.nome);
@@ -1232,6 +1236,7 @@ export default function App(){
         {aba==="arts"      &&<PainelArts projetos={projetosAba} usuarios={usuarios} usuarioAtual={user}/>}
         {aba==="projetos"  &&<ListaProjetos projetos={projetosAba} onAbrirProjeto={abrirP} onNovoProjeto={novoP} usuarios={usuarios} usuarioAtual={user}/>}
         {aba==="financeiro"&&<Financeiro projetos={projetos}/>}
+        {aba==="notas"&&["gestor","admin"].includes(user.perfil)&&<NotasFiscais/>}
         {aba==="horas"     &&<AbaHoras registros={registros} setRegistros={setRegistros} usuarios={usuarios} projetos={projetos} usuarioAtual={user} calendario={calendario} onAbrirEncerramento={()=>setModalH("encerramento")}/>}
         {aba==="agenda"    &&<AbaAgenda calendario={calendario} usuarioAtual={user} registros={registros} usuarios={usuarios} projetos={projetos} central={central}/>}
         {aba==="config"    &&<Configuracoes usuarios={usuarios} onSalvarUsuarios={salvarUsuarios} usuarioAtual={user} onFoto={alterarFoto}/>}

@@ -125,6 +125,21 @@ function NotaManual({ aoCriar, fechar }) {
   );
 }
 
+// PDF da nota (DANFSe): no app do Windows baixa com o certificado e abre; no navegador, leva à consulta pública
+function BotaoPdf({ r }) {
+  const [ocup, setOcup] = useState(false);
+  if (!r?.chave) return null;
+  const api = nfseApp();
+  const estilo = { marginLeft: 6, border: `1px solid ${K.borda}`, background: "#fff", color: "#0a2557", borderRadius: 7, padding: "3px 10px", fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit", textDecoration: "none", display: "inline-block" };
+  if (!api?.pdf) return <a href={`https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=${encodeURIComponent(r.chave)}`} target="_blank" rel="noopener noreferrer" style={estilo} title="Sem o app do Windows (versão 1.0.9 ou mais nova), o PDF sai pela consulta pública da Receita">📄 Baixar PDF</a>;
+  return <button type="button" disabled={ocup} style={estilo} onClick={async () => {
+    setOcup(true);
+    try { await api.pdf(r.chave, Number(r.ambiente) === 1 ? 1 : 2, r.numero); }
+    catch (e) { window.alert(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")); }
+    setOcup(false);
+  }}>{ocup ? "Baixando…" : "📄 Baixar PDF"}</button>;
+}
+
 // Completa no próprio pedido o que falta no contrato (telefone, endereço da nota, descrição…):
 // grava no contrato e refaz os dados do pedido no servidor.
 function CompletarNota({ p, aoSalvar, fechar }) {
@@ -249,7 +264,8 @@ export default function PedidosClaude() {
                   ? <button type="button" disabled={ocupado === p.id} onClick={() => emitirNota(p)} style={{ marginTop: 8, border: 0, background: "#0a2557", color: "#fff", borderRadius: 8, padding: "6px 14px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>🧾 Emitir NFS-e</button>
                   : <div style={{ fontSize: 12, color: K.sub, marginTop: 6 }}>Para emitir, abra o sistema pelo app do Windows.</div>)}
                 {(p.resultado?.testes || []).length > 0 && <div style={{ fontSize: 11.5, color: K.sub, marginTop: 4 }}>Testes: {p.resultado.testes.map(t => `nº ${t.numero || "—"} (${dataBR(t.data)})`).join(", ")}</div>}
-                {p.status === "emitida" && <div style={{ fontSize: 12.5, marginTop: 4 }}>NFS-e nº <b>{p.resultado?.numero}</b> de {dataBR(p.resultado?.data)}{p.resultado?.linkPdf && /^https:\/\//.test(p.resultado.linkPdf) && <> · <a href={p.resultado.linkPdf} target="_blank" rel="noopener noreferrer">PDF</a></>}</div>}
+                {p.status === "emitida" && <div style={{ fontSize: 12.5, marginTop: 4 }}>NFS-e nº <b>{p.resultado?.numero}</b> de {dataBR(p.resultado?.data)}{p.resultado?.linkPdf && /^https:\/\//.test(p.resultado.linkPdf) && <> · <a href={p.resultado.linkPdf} target="_blank" rel="noopener noreferrer">PDF</a></>}
+                  {" "}<BotaoPdf r={p.resultado} /></div>}
                 {p.decidido_em && <div style={{ fontSize: 11.5, color: K.sub, marginTop: 3 }}>Decidido por {p.decidido_por} em {new Date(p.decidido_em).toLocaleString("pt-BR")}{p.motivo_decisao ? ` · ${p.motivo_decisao}` : ""}</div>}
                 {decidivel && (
                   <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
