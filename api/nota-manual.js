@@ -1,7 +1,7 @@
 // api/nota-manual.js — pedido de nota fiscal feito à mão pelo aprovador (pagamentos fora do e-mail do Pix).
 // Só a sessão do aprovador; só cria o PEDIDO (a emissão segue no app do Windows).
 import { membroDaEquipe } from "./_auth.js";
-import { pedidoNotaManual } from "./mcp.js";
+import { pedidoNotaManual, reprocessarPedidoNota } from "./mcp.js";
 import { temChaveServico } from "./_sb.js";
 
 export const config = { runtime: "edge" };
@@ -16,6 +16,9 @@ export default async function handler(req) {
   const txt = await req.text();
   if (txt.length > 4000) return json({ erro: "Pedido grande demais." }, 413);
   let corpo; try { corpo = JSON.parse(txt); } catch { return json({ erro: "JSON inválido." }, 400); }
-  try { return json({ ok: true, pedido: await pedidoNotaManual(corpo, m.email) }); }
+  try {
+    if (corpo?.acao === "reprocessar") return json({ ok: true, pedido: await reprocessarPedidoNota(corpo.pedido_id, m.email) });
+    return json({ ok: true, pedido: await pedidoNotaManual(corpo, m.email) });
+  }
   catch (e) { return json({ erro: String(e.message || e).slice(0, 300) }, 400); }
 }

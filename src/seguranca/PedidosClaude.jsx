@@ -1,6 +1,7 @@
 // Pedidos criados pelo Claude (nota fiscal / pagamento). Só o aprovador confirma (a regra está no banco).
 import { useCallback, useEffect, useState } from "react";
 import { supabase, cabecalhoAuth } from "../supabase.js";
+import DadosNota from "../contratos/DadosNota.jsx";
 import { nfseApp } from "./nfseApp.js";
 
 const K = { mar: "#0a2557", sub: "#6b7a90", borda: "#e6ecf4", tx: "#0f1f3d" };
@@ -124,9 +125,49 @@ function NotaManual({ aoCriar, fechar }) {
   );
 }
 
+// Completa no próprio pedido o que falta no contrato (telefone, endereço da nota, descrição…):
+// grava no contrato e refaz os dados do pedido no servidor.
+function CompletarNota({ p, aoSalvar, fechar }) {
+  const [form, setForm] = useState(null), [msg, setMsg] = useState(""), [salvando, setSalvando] = useState(false);
+  useEffect(() => {
+    supabase.from("contratos").select("id,dados").eq("id", p.contrato_id).maybeSingle()
+      .then(({ data, error }) => { if (error || !data) setMsg(error?.message || "Contrato não encontrado."); else setForm({ ...data.dados, nota: { ...(data.dados?.nota || {}) } }); });
+  }, [p.contrato_id]);
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  async function salvar() {
+    setSalvando(true); setMsg("");
+    try {
+      const { data: atual, error: e1 } = await supabase.from("contratos").select("dados").eq("id", p.contrato_id).maybeSingle();
+      if (e1 || !atual) throw new Error(e1?.message || "Contrato não encontrado.");
+      // só os campos do tomador/nota; o resto do contrato fica como está no banco
+      const dados = { ...atual.dados, telefone: form.telefone || "", endereco: form.endereco || "", nota: { ...(atual.dados?.nota || {}), ...form.nota } };
+      const { error } = await supabase.from("contratos").update({ dados, updated_at: new Date().toISOString() }).eq("id", p.contrato_id);
+      if (error) throw new Error(error.message);
+      const r = await fetch("/api/nota-manual", { method: "POST", headers: { "Content-Type": "application/json", ...(await cabecalhoAuth()) }, body: JSON.stringify({ acao: "reprocessar", pedido_id: p.id }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.erro || `Erro ${r.status}`);
+      aoSalvar(j.pedido);
+    } catch (e) { setMsg(e.message); } finally { setSalvando(false); }
+  }
+  return (
+    <div style={{ marginTop: 8, border: "1px solid #fde68a", background: "#fffdf5", borderRadius: 10, padding: 12 }}>
+      <div style={{ fontWeight: 700, fontSize: 13, color: K.tx, marginBottom: 6 }}>Completar os dados da nota</div>
+      <div style={{ fontSize: 12, color: K.sub, marginBottom: 8 }}>Fica salvo no contrato do cliente (vale para as próximas notas também). Use "Buscar CEP" para preencher município e código IBGE.</div>
+      {!form ? <div style={{ fontSize: 12.5, color: msg ? "#b91c1c" : K.sub }}>{msg || "Carregando contrato…"}</div> : <>
+        <DadosNota form={form} set={set} />
+        {msg && <div role="alert" style={{ color: "#b91c1c", fontSize: 12.5, marginTop: 6 }}>{msg}</div>}
+        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+          <button type="button" disabled={salvando} onClick={salvar} style={{ border: 0, background: "#0a2557", color: "#fff", borderRadius: 8, padding: "7px 14px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{salvando ? "Salvando…" : "Salvar e atualizar o pedido"}</button>
+          <button type="button" onClick={fechar} style={{ border: `1px solid ${K.borda}`, background: "#fff", borderRadius: 8, padding: "7px 14px", cursor: "pointer", fontFamily: "inherit" }}>Cancelar</button>
+        </div>
+      </>}
+    </div>
+  );
+}
+
 export default function PedidosClaude() {
   const [lista, setLista] = useState(null), [erro, setErro] = useState(""), [aberto, setAberto] = useState(null), [ocupado, setOcupado] = useState("");
-  const [manual, setManual] = useState(false), [aviso, setAviso] = useState("");
+  const [manual, setManual] = useState(false), [aviso, setAviso] = useState(""), [completando, setCompletando] = useState(null);
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.from("api_pedidos").select("*").order("criado_em", { ascending: false }).limit(60);
     if (error) setErro(/api_pedidos|schema cache|relation/i.test(error.message) ? "Rode o arquivo supabase/api_claude_etapa3.sql no Supabase para ativar os pedidos." : error.message);
@@ -185,6 +226,9 @@ export default function PedidosClaude() {
                   <button type="button" onClick={() => setAberto(a => (a === p.id ? null : p.id))} style={{ border: 0, background: "none", color: "#1565d8", cursor: "pointer", fontFamily: "inherit", fontSize: 12.5 }}>{aberto === p.id ? "menos" : "detalhes"}</button>
                 </div>
                 {(p.alertas || []).length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 18, color: "#92400e", fontSize: 12.5 }}>{p.alertas.map((a, i) => <li key={i}>{a}</li>)}</ul>}
+                {p.tipo === "nota" && decidivel && p.contrato_id && (p.dados?.faltando || []).length > 0 && completando !== p.id &&
+                  <button type="button" onClick={() => setCompletando(p.id)} style={{ marginTop: 6, border: "1px solid #f59e0b", background: "#fffbeb", color: "#92400e", borderRadius: 8, padding: "5px 11px", fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" }}>✏️ Preencher o que falta</button>}
+                {completando === p.id && <CompletarNota p={p} fechar={() => setCompletando(null)} aoSalvar={np => { setCompletando(null); { const f = (np.alertas || []).filter(x => /^Falta: /.test(x)).map(x => x.slice(7)); setAviso(f.length ? `Salvo. Ainda falta: ${f.join(", ")}.` : "Dados da nota completos. Confira e confirme o pedido."); } carregar(); }} />}
                 {aberto === p.id && <Detalhe p={p} />}
                 {p.observacao && aberto === p.id && <div style={{ fontSize: 12, color: K.sub, marginTop: 4 }}>Obs.: {p.observacao}</div>}
                 {p.tipo === "nota" && p.status === "confirmado" && (nfseApp()

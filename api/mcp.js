@@ -677,3 +677,25 @@ export async function pedidoNotaManual(entrada, email) {
   await auditar({ chave: "manual", ferramenta: "nota_manual", escopo: "escrita", parametros: { contrato_id: a.contrato_id, parcela: a.parcela, valor: a.valor, pago_em: a.pago_em, por: email }, resultado: "ok", itens: 1, ids: [pedido.id] });
   return resumoPedido(pedido);
 }
+
+// Depois de completar o contrato (telefone, endereço da nota…), refaz os dados do pedido de nota em aberto.
+// Mantém valor, parcela e data do pagamento do pedido; tira os "Falta:" resolvidos; o status fica como está
+// (o aprovador confirma depois). Só pedidos de nota ainda não decididos.
+export async function reprocessarPedidoNota(pedidoId, email) {
+  const id = String(pedidoId || "");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Pedido inválido.");
+  const [p] = await ler(`api_pedidos?select=*&id=eq.${id}&limit=1`);
+  if (!p || p.tipo !== "nota") throw new Error("Pedido de nota não encontrado.");
+  if (!["aguardando_confirmacao", "precisa_revisao"].includes(p.status)) throw new Error("Este pedido já foi decidido.");
+  const nota = await montarNota(p.contrato_id, p.parcela || undefined);
+  const pagoEm = p.dados?.pagoEm || p.dados?.parcela?.pagoEm || null;
+  const faltando = nota.faltando.filter(f => !(pagoEm && f === "data do pagamento da parcela"));
+  const outros = (Array.isArray(p.alertas) ? p.alertas : []).filter(a => !/^Falta: /.test(a));
+  const dados = { ...nota, valor: r2(Number(p.valor)), pagoEm, parcela: nota.parcela ? { ...nota.parcela, pagoEm: nota.parcela.pagoEm || pagoEm } : null, faltando, pronto: !faltando.length };
+  const r = await rest(`api_pedidos?id=eq.${id}&status=in.(aguardando_confirmacao,precisa_revisao)`, { method: "PATCH", headers: { Prefer: "return=representation" },
+    body: JSON.stringify({ dados, alertas: [...faltando.map(f => "Falta: " + f), ...outros], atualizado_em: new Date().toISOString() }) });
+  const [novo] = await r.json();
+  if (!novo) throw new Error("Não consegui atualizar o pedido.");
+  await auditar({ chave: "manual", ferramenta: "nota_reprocessar", escopo: "escrita", parametros: { pedido: id, por: email }, resultado: "ok", itens: 1, ids: [id] });
+  return resumoPedido(novo);
+}
