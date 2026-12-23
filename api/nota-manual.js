@@ -17,7 +17,7 @@ export default async function handler(req) {
   if (txt.length > 4000) return json({ erro: "Pedido grande demais." }, 413);
   let corpo; try { corpo = JSON.parse(txt); } catch { return json({ erro: "JSON inválido." }, 400); }
   try {
-    if (corpo?.acao === "reprocessar") return json({ ok: true, pedido: await reprocessarPedidoNota(corpo.pedido_id, m.email) });
+    if (corpo?.acao === "reprocessar") return json({ ok: true, pedido: await reprocessarPedidoNota(corpo.pedido_id, m.email, corpo.valor) });
     return json({ ok: true, pedido: await pedidoNotaManual(corpo, m.email) });
   }
   catch (e) { return json({ erro: String(e.message || e).slice(0, 300) }, 400); }

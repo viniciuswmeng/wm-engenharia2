@@ -129,6 +129,7 @@ function NotaManual({ aoCriar, fechar }) {
 // grava no contrato e refaz os dados do pedido no servidor.
 function CompletarNota({ p, aoSalvar, fechar }) {
   const [form, setForm] = useState(null), [msg, setMsg] = useState(""), [salvando, setSalvando] = useState(false);
+  const [valor, setValor] = useState(String(p.valor ?? ""));
   useEffect(() => {
     supabase.from("contratos").select("id,dados").eq("id", p.contrato_id).maybeSingle()
       .then(({ data, error }) => { if (error || !data) setMsg(error?.message || "Contrato não encontrado."); else setForm({ ...data.dados, nota: { ...(data.dados?.nota || {}) } }); });
@@ -140,10 +141,13 @@ function CompletarNota({ p, aoSalvar, fechar }) {
       const { data: atual, error: e1 } = await supabase.from("contratos").select("dados").eq("id", p.contrato_id).maybeSingle();
       if (e1 || !atual) throw new Error(e1?.message || "Contrato não encontrado.");
       // só os campos do tomador/nota; o resto do contrato fica como está no banco
-      const dados = { ...atual.dados, telefone: form.telefone || "", endereco: form.endereco || "", nota: { ...(atual.dados?.nota || {}), ...form.nota } };
+      const dados = { ...atual.dados, nomeCompleto: form.nomeCompleto || "", cpfCnpj: form.cpfCnpj || "", tipoPessoa: form.tipoPessoa || atual.dados?.tipoPessoa,
+        email: form.email || "", telefone: form.telefone || "", endereco: form.endereco || "", nota: { ...(atual.dados?.nota || {}), ...form.nota } };
+      const v = Number(String(valor).replace(/\./g, "").replace(",", ".")) || Number(valor);
+      if (!(v > 0)) throw new Error("Informe o valor da nota.");
       const { error } = await supabase.from("contratos").update({ dados, updated_at: new Date().toISOString() }).eq("id", p.contrato_id);
       if (error) throw new Error(error.message);
-      const r = await fetch("/api/nota-manual", { method: "POST", headers: { "Content-Type": "application/json", ...(await cabecalhoAuth()) }, body: JSON.stringify({ acao: "reprocessar", pedido_id: p.id }) });
+      const r = await fetch("/api/nota-manual", { method: "POST", headers: { "Content-Type": "application/json", ...(await cabecalhoAuth()) }, body: JSON.stringify({ acao: "reprocessar", pedido_id: p.id, valor: v }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.erro || `Erro ${r.status}`);
       aoSalvar(j.pedido);
@@ -151,9 +155,19 @@ function CompletarNota({ p, aoSalvar, fechar }) {
   }
   return (
     <div style={{ marginTop: 8, border: "1px solid #fde68a", background: "#fffdf5", borderRadius: 10, padding: 12 }}>
-      <div style={{ fontWeight: 700, fontSize: 13, color: K.tx, marginBottom: 6 }}>Completar os dados da nota</div>
-      <div style={{ fontSize: 12, color: K.sub, marginBottom: 8 }}>Fica salvo no contrato do cliente (vale para as próximas notas também). Use "Buscar CEP" para preencher município e código IBGE.</div>
+      <div style={{ fontWeight: 700, fontSize: 13, color: K.tx, marginBottom: 6 }}>Editar os dados da nota</div>
+      <div style={{ fontSize: 12, color: K.sub, marginBottom: 8 }}>Os dados do cliente ficam salvos no contrato (valem para as próximas notas também). Use "Buscar CEP" para preencher município e código IBGE.{p.status === "confirmado" && <b> Este pedido já estava confirmado: ao salvar, ele volta para Revisar e você confirma de novo.</b>}</div>
       {!form ? <div style={{ fontSize: 12.5, color: msg ? "#b91c1c" : K.sub }}>{msg || "Carregando contrato…"}</div> : <>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 10, marginBottom: 10 }}>
+          {[["nomeCompleto", "Nome / razão social do tomador"], ["cpfCnpj", "CPF/CNPJ"], ["email", "E-mail"]].map(([k, r]) => (
+            <label key={k} style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, fontWeight: 600, color: K.tx }}>{r}
+              <input value={form[k] || ""} onChange={e => set(k, e.target.value)} style={{ border: `1px solid ${K.borda}`, borderRadius: 8, padding: "7px 9px", fontFamily: "inherit", fontSize: 13 }} /></label>))}
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, fontWeight: 600, color: K.tx }}>Tipo
+            <select value={form.tipoPessoa || "fisica"} onChange={e => set("tipoPessoa", e.target.value)} style={{ border: `1px solid ${K.borda}`, borderRadius: 8, padding: "7px 9px", fontFamily: "inherit", fontSize: 13 }}>
+              <option value="fisica">Pessoa física</option><option value="juridica">Pessoa jurídica</option></select></label>
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, fontWeight: 600, color: K.tx }}>Valor desta nota (R$)
+            <input value={valor} onChange={e => setValor(e.target.value)} inputMode="decimal" style={{ border: `1px solid ${K.borda}`, borderRadius: 8, padding: "7px 9px", fontFamily: "inherit", fontSize: 13 }} /></label>
+        </div>
         <DadosNota form={form} set={set} />
         {msg && <div role="alert" style={{ color: "#b91c1c", fontSize: 12.5, marginTop: 6 }}>{msg}</div>}
         <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
@@ -226,8 +240,8 @@ export default function PedidosClaude() {
                   <button type="button" onClick={() => setAberto(a => (a === p.id ? null : p.id))} style={{ border: 0, background: "none", color: "#1565d8", cursor: "pointer", fontFamily: "inherit", fontSize: 12.5 }}>{aberto === p.id ? "menos" : "detalhes"}</button>
                 </div>
                 {(p.alertas || []).length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 18, color: "#92400e", fontSize: 12.5 }}>{p.alertas.map((a, i) => <li key={i}>{a}</li>)}</ul>}
-                {p.tipo === "nota" && decidivel && p.contrato_id && (p.dados?.faltando || []).length > 0 && completando !== p.id &&
-                  <button type="button" onClick={() => setCompletando(p.id)} style={{ marginTop: 6, border: "1px solid #f59e0b", background: "#fffbeb", color: "#92400e", borderRadius: 8, padding: "5px 11px", fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" }}>✏️ Preencher o que falta</button>}
+                {p.tipo === "nota" && (decidivel || p.status === "confirmado") && p.contrato_id && completando !== p.id && ((falta) =>
+                  <button type="button" onClick={() => setCompletando(p.id)} style={{ marginTop: 6, border: `1px solid ${falta ? "#f59e0b" : K.borda}`, background: falta ? "#fffbeb" : "#fff", color: falta ? "#92400e" : "#0a2557", borderRadius: 8, padding: "5px 11px", fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" }}>✏️ {falta ? "Preencher o que falta" : "Editar dados"}</button>)((p.dados?.faltando || []).length > 0)}
                 {completando === p.id && <CompletarNota p={p} fechar={() => setCompletando(null)} aoSalvar={np => { setCompletando(null); { const f = (np.alertas || []).filter(x => /^Falta: /.test(x)).map(x => x.slice(7)); setAviso(f.length ? `Salvo. Ainda falta: ${f.join(", ")}.` : "Dados da nota completos. Confira e confirme o pedido."); } carregar(); }} />}
                 {aberto === p.id && <Detalhe p={p} />}
                 {p.observacao && aberto === p.id && <div style={{ fontSize: 12, color: K.sub, marginTop: 4 }}>Obs.: {p.observacao}</div>}

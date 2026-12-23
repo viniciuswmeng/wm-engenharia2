@@ -681,21 +681,30 @@ export async function pedidoNotaManual(entrada, email) {
 // Depois de completar o contrato (telefone, endereço da nota…), refaz os dados do pedido de nota em aberto.
 // Mantém valor, parcela e data do pagamento do pedido; tira os "Falta:" resolvidos; o status fica como está
 // (o aprovador confirma depois). Só pedidos de nota ainda não decididos.
-export async function reprocessarPedidoNota(pedidoId, email) {
+export async function reprocessarPedidoNota(pedidoId, email, novoValor) {
   const id = String(pedidoId || "");
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Pedido inválido.");
   const [p] = await ler(`api_pedidos?select=*&id=eq.${id}&limit=1`);
   if (!p || p.tipo !== "nota") throw new Error("Pedido de nota não encontrado.");
-  if (!["aguardando_confirmacao", "precisa_revisao"].includes(p.status)) throw new Error("Este pedido já foi decidido.");
+  // confirmado e ainda não emitido também pode ser editado, mas volta para revisão (confirma de novo)
+  if (!["aguardando_confirmacao", "precisa_revisao", "confirmado"].includes(p.status)) throw new Error("Este pedido já foi emitido ou recusado.");
+  let valor = Number(p.valor);
+  if (novoValor !== undefined && novoValor !== null && novoValor !== "") {
+    valor = Number(novoValor);
+    if (!(valor > 0 && valor <= 100000000)) throw new Error("Valor inválido.");
+  }
   const nota = await montarNota(p.contrato_id, p.parcela || undefined);
   const pagoEm = p.dados?.pagoEm || p.dados?.parcela?.pagoEm || null;
   const faltando = nota.faltando.filter(f => !(pagoEm && f === "data do pagamento da parcela"));
-  const outros = (Array.isArray(p.alertas) ? p.alertas : []).filter(a => !/^Falta: /.test(a));
-  const dados = { ...nota, valor: r2(Number(p.valor)), pagoEm, parcela: nota.parcela ? { ...nota.parcela, pagoEm: nota.parcela.pagoEm || pagoEm } : null, faltando, pronto: !faltando.length };
-  const r = await rest(`api_pedidos?id=eq.${id}&status=in.(aguardando_confirmacao,precisa_revisao)`, { method: "PATCH", headers: { Prefer: "return=representation" },
-    body: JSON.stringify({ dados, alertas: [...faltando.map(f => "Falta: " + f), ...outros], atualizado_em: new Date().toISOString() }) });
+  const outros = (Array.isArray(p.alertas) ? p.alertas : []).filter(a => !/^Falta: |^Valor informado/.test(a));
+  if (Math.abs(nota.valor - valor) > 0.009) outros.push(`Valor informado (R$ ${valor.toFixed(2)}) diferente do ${nota.parcela ? "valor da parcela" : "total do contrato"} (R$ ${nota.valor.toFixed(2)}).`);
+  const editadoConfirmado = p.status === "confirmado";
+  const dados = { ...nota, valor: r2(valor), pagoEm, parcela: nota.parcela ? { ...nota.parcela, pagoEm: nota.parcela.pagoEm || pagoEm } : null, faltando, pronto: !faltando.length };
+  const r = await rest(`api_pedidos?id=eq.${id}&status=in.(aguardando_confirmacao,precisa_revisao,confirmado)`, { method: "PATCH", headers: { Prefer: "return=representation" },
+    body: JSON.stringify({ dados, valor: r2(valor), alertas: [...faltando.map(f => "Falta: " + f), ...outros], atualizado_em: new Date().toISOString(),
+      ...(editadoConfirmado ? { status: "precisa_revisao", decidido_por: null, decidido_em: null, motivo_decisao: "Editado depois de confirmado: confirme de novo" } : {}) }) });
   const [novo] = await r.json();
   if (!novo) throw new Error("Não consegui atualizar o pedido.");
-  await auditar({ chave: "manual", ferramenta: "nota_reprocessar", escopo: "escrita", parametros: { pedido: id, por: email }, resultado: "ok", itens: 1, ids: [id] });
+  await auditar({ chave: "manual", ferramenta: "nota_reprocessar", escopo: "escrita", parametros: { pedido: id, por: email, valor, eraConfirmado: editadoConfirmado }, resultado: "ok", itens: 1, ids: [id] });
   return resumoPedido(novo);
 }
