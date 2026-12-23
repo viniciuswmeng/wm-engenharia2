@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("wmDesktop", {
     ambiente: a => ipcRenderer.invoke("wm-nfse-ambiente", a === 1 ? 1 : 2),
     numeracao: (serie, proximo) => ipcRenderer.invoke("wm-nfse-numeracao", { serie: String(serie || "").slice(0, 5), proximo: Number(proximo) }),
     pdf: (chave, ambiente, numero) => ipcRenderer.invoke("wm-nfse-pdf", { chave: String(chave || "").slice(0, 60), ambiente: ambiente === 1 ? 1 : 2, numero: String(numero || "").slice(0, 20) }),
+    xml: (chave, ambiente, numero) => ipcRenderer.invoke("wm-nfse-xml", { chave: String(chave || "").slice(0, 60), ambiente: ambiente === 1 ? 1 : 2, numero: String(numero || "").slice(0, 20) }),
     emitir: (pedido, fiscal) => ipcRenderer.invoke("wm-nfse-emitir", JSON.parse(JSON.stringify({ pedido, fiscal }))),
   },
   alertaTelaInteira: d => ipcRenderer.send("wm-alerta", { tipo: ["atencao", "voz", "video"].includes(d?.tipo) ? d.tipo : "atencao", de: txt(d?.de, 60) }),

@@ -271,6 +271,27 @@ async function baixarPdf(o) {
   return { pdf: arq };
 }
 
+// Baixa o XML da NFS-e (consulta na Sefin com o certificado) e mostra na pasta. Usa o arquivo salvo se já existir.
+async function baixarXml(o) {
+  const chave = String((o && o.chave) || "");
+  if (!/^\d{50}$/.test(chave)) throw new Error("Chave da nota inválida.");
+  const ambiente = Number(o && o.ambiente) === 1 ? 1 : 2;
+  const pasta = path.join(app.getPath("documents"), "NFS-e WM", ambiente === 1 ? "Producao" : "Teste");
+  fs.mkdirSync(pasta, { recursive: true });
+  const num = String((o && o.numero) || "").replace(/\D/g, "").slice(0, 15);
+  const ja = fs.readdirSync(pasta).find(f => f.endsWith(".xml") && (f.includes(chave.slice(-10)) || (num && f.startsWith(`NFSe-${num}-`))));
+  if (ja) { shell.showItemInFolder(path.join(pasta, ja)); return { xml: path.join(pasta, ja) }; }
+  const r = await requisitar(`${URLS[ambiente].sefin}/nfse/${chave}`, { cert: certificado() });
+  if (r.status !== 200) throw new Error(`A Receita não devolveu o XML agora (status ${r.status}). Tente de novo em alguns minutos.`);
+  const j = JSON.parse(r.corpo.toString("utf8"));
+  const xml = j.nfseXmlGZipB64 ? zlib.gunzipSync(Buffer.from(j.nfseXmlGZipB64, "base64")).toString("utf8") : "";
+  if (!/<NFSe[\s>]/.test(xml)) throw new Error("A resposta da Receita não trouxe o XML da nota.");
+  const arq = path.join(pasta, `NFSe-${num || chave.slice(-10)}-${chave.slice(-10)}.xml`);
+  fs.writeFileSync(arq, xml);
+  shell.showItemInFolder(arq);
+  return { xml: arq };
+}
+
 // ─── ligação com a página do sistema ─────────────────────────────────────────
 function registrar({ doSistema, janela }) {
   const ok = e => doSistema(e.senderFrame?.url || e.sender.getURL());
@@ -322,6 +343,10 @@ function registrar({ doSistema, janela }) {
   ipcMain.handle("wm-nfse-pdf", async (e, o) => {
     if (!ok(e)) throw new Error("Origem não autorizada.");
     return baixarPdf(o || {});
+  });
+  ipcMain.handle("wm-nfse-xml", async (e, o) => {
+    if (!ok(e)) throw new Error("Origem não autorizada.");
+    return baixarXml(o || {});
   });
   ipcMain.handle("wm-nfse-emitir", async (e, dados) => {
     if (!ok(e)) throw new Error("Origem não autorizada.");

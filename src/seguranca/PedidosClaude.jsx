@@ -33,6 +33,7 @@ function NotaManual({ aoCriar, fechar }) {
   const [parc, setParc] = useState(""), [valor, setValor] = useState(""), [pagoEm, setPagoEm] = useState(hojeBR()), [obs, setObs] = useState("");
   const [msg, setMsg] = useState(""), [enviando, setEnviando] = useState(false);
   const [projetos, setProjetos] = useState(null), [projSel, setProjSel] = useState(""), [ligando, setLigando] = useState(false);
+  const [projBusca, setProjBusca] = useState(""), [aditivo, setAditivo] = useState("");
   useEffect(() => {
     supabase.from("contratos").select("id,titulo,dados").order("updated_at", { ascending: false }).limit(500)
       .then(({ data, error }) => { if (error) setMsg(error.message); else setContratos((data || []).filter(c => !/\bintec\b/i.test(`${c.titulo} ${c.dados?.nome}`))); });
@@ -40,10 +41,17 @@ function NotaManual({ aoCriar, fechar }) {
   const contrato = (contratos || []).find(c => String(c.id) === cid);
   const semProjeto = !!contrato && !contrato.dados?._fluxo?.projetoId;
   useEffect(() => {
-    if (!semProjeto || projetos) return;
+    if (projetos) return;
     supabase.from("projetos").select("id,codigo,cliente").order("codigo", { ascending: false }).limit(1000)
       .then(({ data }) => setProjetos((data || []).filter(p => !/\bintec\b/i.test(`${p.codigo} ${p.cliente}`))));
-  }, [semProjeto, projetos]);
+  }, [projetos]);
+  // escolher pelo projeto: acha o contrato ligado a ele
+  const contratosDoProjeto = projBusca ? (contratos || []).filter(c => String(c.dados?._fluxo?.projetoId || "") === projBusca) : [];
+  const escolherProjeto = id => {
+    setProjBusca(id); setMsg("");
+    const l = id ? (contratos || []).filter(c => String(c.dados?._fluxo?.projetoId || "") === id) : [];
+    if (l.length) setCid(String(l[0].id)); else if (id) { setCid(""); setProjSel(id); }
+  };
   // liga o contrato ao projeto (grava em contratos.dados._fluxo.projetoId, como o "Anexar contrato" faz)
   async function ligarProjeto() {
     if (!contrato || !projSel) return;
@@ -63,19 +71,22 @@ function NotaManual({ aoCriar, fechar }) {
     supabase.from("projetos").select("id,codigo,parcelas").eq("id", pid).maybeSingle().then(({ data }) => setParcelas(Array.isArray(data?.parcelas) ? data.parcelas : []));
   }, [cid]); // eslint-disable-line react-hooks/exhaustive-deps
   const escolherParcela = v => {
-    setParc(v); const x = parcelas[Number(v) - 1];
+    setParc(v);
+    if (v === "aditivo") { setValor(""); return; }
+    const x = parcelas[Number(v) - 1];
     if (x) { setValor(String(x.valor ?? "")); if (x.pago && x.pagoEm) setPagoEm(x.pagoEm); }
     else setValor(String(contrato?.dados?.valorTotal || ""));
   };
   async function enviar() {
     const v = Number(String(valor).replace(/\./g, "").replace(",", ".")) || Number(valor);
-    if (!cid) return setMsg("Escolha o contrato.");
+    if (!cid) return setMsg(projBusca ? "Este projeto ainda não tem contrato no sistema: escolha o contrato abaixo (ou importe em Contratos)." : "Escolha o contrato.");
+    if (parc === "aditivo" && aditivo.trim().length < 3) return setMsg("Descreva o aditivo (o que foi contratado a mais).");
     if (!(v > 0)) return setMsg("Informe o valor recebido.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(pagoEm) || pagoEm > hojeBR()) return setMsg("Data do pagamento inválida.");
     setEnviando(true); setMsg("");
     try {
       const r = await fetch("/api/nota-manual", { method: "POST", headers: { "Content-Type": "application/json", ...(await cabecalhoAuth()) },
-        body: JSON.stringify({ contrato_id: String(cid), ...(parc ? { parcela: Number(parc) } : {}), valor: v, pago_em: pagoEm, ...(obs.trim() ? { observacao: obs.trim() } : {}) }) });
+        body: JSON.stringify({ contrato_id: String(cid), ...(parc === "aditivo" ? { aditivo: aditivo.trim() } : parc ? { parcela: Number(parc) } : {}), valor: v, pago_em: pagoEm, ...(obs.trim() ? { observacao: obs.trim() } : {}) }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.erro || `Erro ${r.status}`);
       aoCriar(j.pedido);
@@ -87,6 +98,14 @@ function NotaManual({ aoCriar, fechar }) {
     <div style={{ border: `1px solid #bfdbfe`, background: "#f8fbff", borderRadius: 10, padding: 12, marginBottom: 10, display: "grid", gap: 10 }}>
       <div style={{ fontWeight: 700, fontSize: 13.5, color: K.tx }}>Nota de pagamento já recebido</div>
       <div style={{ fontSize: 12.5, color: K.sub }}>Para Pix ou depósitos que não passaram pelo aviso automático (ex.: pagos antes do sistema). Os dados da nota saem do contrato; contrato antigo, importe antes em Contratos → "Importar contrato antigo".</div>
+      <label style={rot}>Projeto (opcional: escolhe o contrato ligado a ele)
+        <select value={projBusca} onChange={e => escolherProjeto(e.target.value)} style={campo}>
+          <option value="">{projetos ? "— escolher pelo contrato —" : "Carregando projetos…"}</option>
+          {(projetos || []).map(p => <option key={p.id} value={p.id}>{p.codigo} · {p.cliente}</option>)}
+        </select>
+      </label>
+      {projBusca && contratosDoProjeto.length === 0 && <div style={{ fontSize: 12, color: "#92400e" }}>Este projeto não tem contrato ligado. Escolha o contrato do cliente abaixo e clique em "Ligar ao projeto", ou importe o contrato em Contratos.</div>}
+      {contratosDoProjeto.length > 1 && <div style={{ fontSize: 12, color: K.sub }}>Este projeto tem {contratosDoProjeto.length} contratos ligados: confira qual está selecionado.</div>}
       <label style={rot}>Contrato
         <select value={cid} onChange={e => setCid(e.target.value)} style={campo}>
           <option value="">{contratos ? "— escolha —" : "Carregando…"}</option>
@@ -107,14 +126,17 @@ function NotaManual({ aoCriar, fechar }) {
       )}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 10 }}>
         <label style={rot}>Parcela
-          <select value={parc} onChange={e => escolherParcela(e.target.value)} style={campo} disabled={!parcelas.length}>
-            <option value="">{parcelas.length ? "Contrato inteiro" : "Sem parcelas no projeto"}</option>
+          <select value={parc} onChange={e => escolherParcela(e.target.value)} style={campo} disabled={!cid}>
+            <option value="">{parcelas.length ? "Contrato inteiro" : "Contrato inteiro (sem parcelas no projeto)"}</option>
             {parcelas.map((x, i) => <option key={i} value={i + 1}>{i + 1}. {x.desc || `Parcela ${i + 1}`} · {brl(x.valor)}{x.pago ? " · paga" : ""}</option>)}
+            <option value="aditivo">➕ Aditivo contratual / serviço extra</option>
           </select>
         </label>
         <label style={rot}>Valor recebido (R$)<input value={valor} onChange={e => setValor(e.target.value)} inputMode="decimal" style={campo} /></label>
         <label style={rot}>Pago em<input type="date" value={pagoEm} max={hojeBR()} onChange={e => setPagoEm(e.target.value)} style={campo} /></label>
       </div>
+      {parc === "aditivo" && <label style={rot}>O que é o aditivo (entra na descrição da nota)
+        <input value={aditivo} maxLength={300} onChange={e => setAditivo(e.target.value)} placeholder="Ex.: inclusão do projeto de SPDA conforme aditivo de 10/12/2026" style={campo} /></label>}
       <label style={rot}>Observação (opcional)<input value={obs} maxLength={300} onChange={e => setObs(e.target.value)} placeholder="Ex.: Pix do Inter, pagador Fulano" style={campo} /></label>
       {msg && <div role="alert" style={{ color: "#b91c1c", fontSize: 12.5 }}>{msg}</div>}
       <div style={{ display: "flex", gap: 8 }}>
@@ -127,17 +149,23 @@ function NotaManual({ aoCriar, fechar }) {
 
 // PDF da nota (DANFSe): no app do Windows baixa com o certificado e abre; no navegador, leva à consulta pública
 function BotaoPdf({ r }) {
-  const [ocup, setOcup] = useState(false);
+  const [ocup, setOcup] = useState("");
   if (!r?.chave) return null;
   const api = nfseApp();
-  const estilo = { marginLeft: 6, border: `1px solid ${K.borda}`, background: "#fff", color: "#0a2557", borderRadius: 7, padding: "3px 10px", fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit", textDecoration: "none", display: "inline-block" };
-  if (!api?.pdf) return <a href={`https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=${encodeURIComponent(r.chave)}`} target="_blank" rel="noopener noreferrer" style={estilo} title="Sem o app do Windows (versão 1.0.9 ou mais nova), o PDF sai pela consulta pública da Receita">📄 Baixar PDF</a>;
-  return <button type="button" disabled={ocup} style={estilo} onClick={async () => {
-    setOcup(true);
-    try { await api.pdf(r.chave, Number(r.ambiente) === 1 ? 1 : 2, r.numero); }
+  const baixar = async tipo => {
+    setOcup(tipo);
+    try { await api[tipo](r.chave, Number(r.ambiente) === 1 ? 1 : 2, r.numero); }
     catch (e) { window.alert(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")); }
-    setOcup(false);
-  }}>{ocup ? "Baixando…" : "📄 Baixar PDF"}</button>;
+    setOcup("");
+  };
+  const estilo = { marginLeft: 6, border: `1px solid ${K.borda}`, background: "#fff", color: "#0a2557", borderRadius: 7, padding: "3px 10px", fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit", textDecoration: "none", display: "inline-block" };
+  if (!api?.pdf) return <a href={`https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=${encodeURIComponent(r.chave)}`} target="_blank" rel="noopener noreferrer" style={estilo} title="Sem o app do Windows (versão 1.0.10 ou mais nova), o PDF e o XML saem pela consulta pública da Receita">📄 PDF / XML (consulta pública)</a>;
+  return <>
+    <button type="button" disabled={!!ocup} style={estilo} onClick={() => baixar("pdf")}>{ocup === "pdf" ? "Baixando…" : "📄 Baixar PDF"}</button>
+    {api.xml
+      ? <button type="button" disabled={!!ocup} style={estilo} onClick={() => baixar("xml")}>{ocup === "xml" ? "Baixando…" : "🗂️ Baixar XML"}</button>
+      : <span style={{ marginLeft: 6, fontSize: 11.5, color: K.sub }}>XML: atualize o app para a 1.0.10</span>}
+  </>;
 }
 
 // Completa no próprio pedido o que falta no contrato (telefone, endereço da nota, descrição…):

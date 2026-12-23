@@ -655,26 +655,33 @@ export async function pedidoNotaManual(entrada, email) {
     valor: { tipo: "number", min: 0.01, max: 100000000, obrigatorio: true },
     pago_em: { ...DATA, obrigatorio: true },
     observacao: { tipo: "string", max: 500 },
+    // aditivo contratual / serviço extra: valor livre, sem parcela; o texto entra na descrição da nota
+    aditivo: { tipo: "string", max: 300 },
   }, entrada);
+  const aditivo = String(a.aditivo || "").trim();
+  if (aditivo && a.parcela) throw new Error("Aditivo não usa parcela do contrato.");
   if (a.pago_em > hojeISO()) throw new Error("A data do pagamento não pode ser no futuro.");
   if (a.pago_em < "2020-01-01") throw new Error("Data do pagamento inválida.");
   const nota = await montarNota(a.contrato_id, a.parcela);
   if (ehIntec(nota.contrato.titulo, nota.tomador.nome)) throw new Error("Contrato fora da WM.");
-  const filtro = `tipo=eq.nota&contrato_id=eq.${encodeURIComponent(String(nota.contrato.id))}&${a.parcela ? "parcela=eq." + Math.floor(a.parcela) : "parcela=is.null"}`;
+  // aditivo: pode haver vários no mesmo contrato; bloqueia só o mesmo valor pago no mesmo dia
+  const filtro = `tipo=eq.nota&contrato_id=eq.${encodeURIComponent(String(nota.contrato.id))}&${a.parcela ? "parcela=eq." + Math.floor(a.parcela) : "parcela=is.null"}` +
+    (aditivo ? `&valor=eq.${r2(a.valor)}&dados->>pagoEm=eq.${a.pago_em}` : `&dados->>aditivo=is.null`);
   const [ja] = await ler(`api_pedidos?select=*&${filtro}&status=in.(aguardando_confirmacao,precisa_revisao,confirmado,emitida)&limit=1`);
-  if (ja) throw new Error(ja.status === "emitida" ? `Já existe nota emitida para este contrato/parcela (nº ${ja.resultado?.numero || "—"}).` : "Já existe um pedido de nota em aberto para este contrato/parcela (veja a lista).");
+  if (ja) throw new Error(aditivo ? "Já existe um pedido de aditivo com este valor e esta data para o contrato." : ja.status === "emitida" ? `Já existe nota emitida para este contrato/parcela (nº ${ja.resultado?.numero || "—"}).` : "Já existe um pedido de nota em aberto para este contrato/parcela (veja a lista).");
+  if (aditivo) nota.servico = { ...nota.servico, descricao: `${nota.servico.descricao ? nota.servico.descricao.trim() + "\n" : ""}Aditivo contratual: ${aditivo}`.slice(0, 2000) };
   const faltando = nota.faltando.filter(f => f !== "data do pagamento da parcela");
   const alertas = faltando.map(f => "Falta: " + f);
-  if (Math.abs(nota.valor - a.valor) > 0.009) alertas.push(`Valor informado (R$ ${a.valor.toFixed(2)}) diferente do ${nota.parcela ? "valor da parcela" : "total do contrato"} (R$ ${nota.valor.toFixed(2)}).`);
+  if (!aditivo && Math.abs(nota.valor - a.valor) > 0.009) alertas.push(`Valor informado (R$ ${a.valor.toFixed(2)}) diferente do ${nota.parcela ? "valor da parcela" : "total do contrato"} (R$ ${nota.valor.toFixed(2)}).`);
   const agora = new Date().toISOString();
   const { pedido } = await inserirPedido({
     tipo: "nota", status: alertas.length ? "precisa_revisao" : "confirmado", chave_idempotencia: "nota:manual:" + crypto.randomUUID(), chave_id: "manual",
     contrato_id: nota.contrato.id, projeto_id: nota.projeto ? nota.projeto.id : null, parcela: a.parcela ? Math.floor(a.parcela) : null, valor: r2(a.valor), origem: "Manual",
-    dados: { ...nota, valor: r2(a.valor), pagoEm: a.pago_em, parcela: nota.parcela ? { ...nota.parcela, pagoEm: nota.parcela.pagoEm || a.pago_em } : null, faltando, pronto: !faltando.length },
-    alertas, observacao: (`Pagamento recebido em ${a.pago_em.split("-").reverse().join("/")}. ` + (a.observacao || "")).trim().slice(0, 1000),
+    dados: { ...nota, valor: r2(a.valor), pagoEm: a.pago_em, ...(aditivo ? { aditivo } : {}), parcela: nota.parcela ? { ...nota.parcela, pagoEm: nota.parcela.pagoEm || a.pago_em } : null, faltando, pronto: !faltando.length },
+    alertas, observacao: ((aditivo ? `Aditivo: ${aditivo}. ` : "") + `Pagamento recebido em ${a.pago_em.split("-").reverse().join("/")}. ` + (a.observacao || "")).trim().slice(0, 1000),
     ...(alertas.length ? {} : { decidido_por: email, decidido_em: agora, motivo_decisao: "Pedido manual do aprovador" }),
   });
-  await auditar({ chave: "manual", ferramenta: "nota_manual", escopo: "escrita", parametros: { contrato_id: a.contrato_id, parcela: a.parcela, valor: a.valor, pago_em: a.pago_em, por: email }, resultado: "ok", itens: 1, ids: [pedido.id] });
+  await auditar({ chave: "manual", ferramenta: "nota_manual", escopo: "escrita", parametros: { contrato_id: a.contrato_id, parcela: a.parcela, valor: a.valor, pago_em: a.pago_em, aditivo: aditivo || undefined, por: email }, resultado: "ok", itens: 1, ids: [pedido.id] });
   return resumoPedido(pedido);
 }
 
@@ -694,12 +701,14 @@ export async function reprocessarPedidoNota(pedidoId, email, novoValor) {
     if (!(valor > 0 && valor <= 100000000)) throw new Error("Valor inválido.");
   }
   const nota = await montarNota(p.contrato_id, p.parcela || undefined);
+  const aditivo = p.dados?.aditivo || "";
+  if (aditivo) { nota.valor = Number(p.valor); nota.servico = { ...nota.servico, descricao: `${nota.servico.descricao ? nota.servico.descricao.trim() + "\n" : ""}Aditivo contratual: ${aditivo}`.slice(0, 2000) }; }
   const pagoEm = p.dados?.pagoEm || p.dados?.parcela?.pagoEm || null;
   const faltando = nota.faltando.filter(f => !(pagoEm && f === "data do pagamento da parcela"));
   const outros = (Array.isArray(p.alertas) ? p.alertas : []).filter(a => !/^Falta: |^Valor informado/.test(a));
-  if (Math.abs(nota.valor - valor) > 0.009) outros.push(`Valor informado (R$ ${valor.toFixed(2)}) diferente do ${nota.parcela ? "valor da parcela" : "total do contrato"} (R$ ${nota.valor.toFixed(2)}).`);
+  if (!aditivo && Math.abs(nota.valor - valor) > 0.009) outros.push(`Valor informado (R$ ${valor.toFixed(2)}) diferente do ${nota.parcela ? "valor da parcela" : "total do contrato"} (R$ ${nota.valor.toFixed(2)}).`);
   const editadoConfirmado = p.status === "confirmado";
-  const dados = { ...nota, valor: r2(valor), pagoEm, parcela: nota.parcela ? { ...nota.parcela, pagoEm: nota.parcela.pagoEm || pagoEm } : null, faltando, pronto: !faltando.length };
+  const dados = { ...nota, valor: r2(valor), pagoEm, ...(aditivo ? { aditivo } : {}), parcela: nota.parcela ? { ...nota.parcela, pagoEm: nota.parcela.pagoEm || pagoEm } : null, faltando, pronto: !faltando.length };
   const r = await rest(`api_pedidos?id=eq.${id}&status=in.(aguardando_confirmacao,precisa_revisao,confirmado)`, { method: "PATCH", headers: { Prefer: "return=representation" },
     body: JSON.stringify({ dados, valor: r2(valor), alertas: [...faltando.map(f => "Falta: " + f), ...outros], atualizado_em: new Date().toISOString(),
       ...(editadoConfirmado ? { status: "precisa_revisao", decidido_por: null, decidido_em: null, motivo_decisao: "Editado depois de confirmado: confirme de novo" } : {}) }) });
